@@ -2023,6 +2023,15 @@ extern qboolean menu_startdemoloop;
 void CL_WriteConfiguration(void);
 #endif
 
+/* The legacy game API has no filesystem imports. Publish the directory the
+ * engine writes to (configs, saves, screenshots), so game code can write its
+ * own files there instead of relative to the launch cwd. */
+static void
+FS_PublishWriteDir(void)
+{
+	Cvar_FullSet("fs_writedir", fs_gamedir, CVAR_NOSET);
+}
+
 void
 FS_BuildGameSpecificSearchPath(const char *dir)
 {
@@ -2098,6 +2107,7 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 
 	// Create the game directory.
 	Sys_Mkdir(fs_gamedir);
+	FS_PublishWriteDir();
 
 	// We need to create the screenshot directory since the
 	// render dll doesn't link the filesystem stuff.
@@ -2300,6 +2310,8 @@ FS_InitFilesystem(void)
 		OGG_InitTrackList();
 	}
 #endif
+
+	FS_PublishWriteDir();
 
 	// Debug output
 	Com_Printf("Using '%s' for writing.\n", fs_gamedir);

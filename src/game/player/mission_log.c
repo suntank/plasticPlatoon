@@ -1,7 +1,8 @@
 /* Plastic Platoon mission event log. GPL version 2 or later.
  *
  * One line per campaign event (level start and end, deaths, downs, revives,
- * squad retries, checkpoints) appended to <game>/mission-events.log, so
+ * squad retries, checkpoints) appended to mission-events.log in the engine's
+ * write directory (fs_writedir: where configs and saves go), so
  * difficulty spikes can be found from real play. Nothing is shown on screen.
  * Deathmatch is not logged. sv_mission_log 0 turns it off.
  *
@@ -16,6 +17,7 @@
 #include "../header/local.h"
 
 static cvar_t *sv_mission_log;
+static qboolean open_failed;
 
 static qboolean
 MissionLog_Enabled(void)
@@ -32,7 +34,7 @@ static void
 MissionLog_Write(const char *event, const edict_t *ent, const char *format, ...)
 {
 	char path[MAX_OSPATH], stamp[32], extra[256] = "";
-	cvar_t *game;
+	cvar_t *game, *writedir;
 	time_t now;
 	struct tm *utc;
 	FILE *f;
@@ -51,14 +53,33 @@ MissionLog_Write(const char *event, const edict_t *ent, const char *format, ...)
 		va_end(args);
 	}
 
-	game = gi.cvar("game", "", 0);
-	Com_sprintf(path, sizeof(path), "%s/mission-events.log",
-		game->string[0] ? game->string : GAMEVERSION);
+	/* The engine's write directory (where configs and saves go); older
+	 * engines without fs_writedir keep the cwd-relative game directory. */
+	writedir = gi.cvar("fs_writedir", "", 0);
+	if (writedir->string[0])
+	{
+		Com_sprintf(path, sizeof(path), "%s/mission-events.log", writedir->string);
+	}
+	else
+	{
+		game = gi.cvar("game", "", 0);
+		Com_sprintf(path, sizeof(path), "%s/mission-events.log",
+			game->string[0] ? game->string : GAMEVERSION);
+	}
+
 	f = Q_fopen(path, "ab");
 	if (!f)
 	{
+		if (!open_failed)
+		{
+			gi.dprintf("Mission log: can't open %s, not logging.\n", path);
+			open_failed = true;
+		}
+
 		return;
 	}
+
+	open_failed = false;
 
 	now = time(NULL);
 	utc = gmtime(&now);

@@ -138,10 +138,13 @@ white; firing ends it early (`sv_spawn_protect`, in seconds, 0 turns it off).
 
 ## Mission event log
 
-Campaign and co-op games append one line per event to
-`baseq2/mission-events.log`: level start and end (with kills and secrets),
-deaths with position and cause, downs, revives, squad retries and
-checkpoints. Nothing appears on screen. `sv_mission_log 0` turns it off.
+Campaign and co-op games append one line per event to `mission-events.log`
+in the directory the game writes its config and saves to (the path after
+"Using ... for writing" in the console; `~/.yq2/baseq2` on Linux,
+`Documents\YamagiQ2\baseq2` on Windows, `baseq2` next to the executable with
+`-portable`): level start and end (with kills and secrets), deaths with
+position and cause, downs, revives, squad retries and checkpoints. Nothing
+appears on screen. `sv_mission_log 0` turns it off.
 
 ## Mission Complete Quartermaster
 

@@ -2,6 +2,8 @@
  * mission_log.c), one test function per rule. */
 #include "../../src/game/header/local.h"
 #include <assert.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static cvar_t zero, one = {.value = 1}, empty = {.string = ""};
 static cvar_t *Cvar(const char *name, const char *value, int flags)
@@ -38,7 +40,8 @@ static void sound(edict_t *ent, int channel, int index, float volume, float atte
 	(void)ent; (void)channel; (void)index; (void)volume; (void)attenuation; (void)offset;
 }
 static void cprintf(edict_t *ent, int level, const char *fmt, ...) { (void)ent; (void)level; (void)fmt; }
-static void dprintf_stub(const char *fmt, ...) { (void)fmt; }
+static int dprintf_calls;
+static void dprintf_stub(const char *fmt, ...) { (void)fmt; dprintf_calls++; }
 static void pain(edict_t *self, edict_t *other, float kick, int damage)
 {
 	(void)self; (void)other; (void)kick; (void)damage;
@@ -167,7 +170,47 @@ TestMissionLog(edict_t *player)
 	assert(f && fgets(line, sizeof(line), f) && fgets(line, sizeof(line), f) &&
 		!fgets(line, sizeof(line), f));
 	fclose(f);
+	deathmatch = &zero;
 	puts("Mission event log passed");
+}
+
+/* With the engine's fs_writedir the log lands there, wherever the game was
+ * launched from; an unwritable directory warns once instead of failing silently. */
+static void
+TestMissionLogWriteDir(edict_t *player)
+{
+	char cwd[MAX_OSPATH], writedir[MAX_OSPATH], path[MAX_OSPATH], line[512];
+	cvar_t *var;
+	FILE *f;
+
+	assert(getcwd(cwd, sizeof(cwd)));
+	snprintf(writedir, sizeof(writedir), "%s/home", cwd);
+	snprintf(path, sizeof(path), "%s/mission-events.log", writedir);
+	assert(mkdir(writedir, 0700) == 0 && mkdir("elsewhere", 0700) == 0);
+	var = Cvar("fs_writedir", "", 0);
+	var->string = writedir;
+
+	assert(chdir("elsewhere") == 0); /* launched from outside the game directory */
+	MissionLog_Event("checkpoint", player, "checkpoint=bridge");
+	assert(chdir(cwd) == 0);
+	f = fopen(path, "rb");
+	assert(f && fgets(line, sizeof(line), f) && strstr(line, " checkpoint=bridge\n") &&
+		!fgets(line, sizeof(line), f));
+	fclose(f);
+	f = fopen("elsewhere/baseq2/mission-events.log", "rb");
+	assert(!f);
+
+	var->string = "/nonexistent/mission-log-test";
+	dprintf_calls = 0;
+	MissionLog_Event("checkpoint", player, NULL);
+	MissionLog_Event("checkpoint", player, NULL);
+	assert(dprintf_calls == 1);
+	var->string = writedir;
+	MissionLog_Event("checkpoint", player, NULL);
+	var->string = "/nonexistent/mission-log-test";
+	MissionLog_Event("checkpoint", player, NULL); /* warns again after a success */
+	assert(dprintf_calls == 2);
+	puts("Mission event log in fs_writedir passed");
 }
 
 int
@@ -205,5 +248,6 @@ main(void)
 	TestOneTierPerVisit(&edicts[1]);
 	TestSpawnProtection(&edicts[1], &edicts[2]);
 	TestMissionLog(&edicts[1]);
+	TestMissionLogWriteDir(&edicts[1]);
 	return 0;
 }
