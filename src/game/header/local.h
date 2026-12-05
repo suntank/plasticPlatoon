@@ -528,6 +528,7 @@ extern int gibsthisframe;
 #define MOD_PROX_MINE 39
 #define MOD_TANK_DESTROYED 40
 #define MOD_JEEP_DESTROYED 41
+#define MOD_MORTAR 42
 #define MOD_FRIENDLY_FIRE 0x8000000
 
 /* Easier handling of AI skill levels */

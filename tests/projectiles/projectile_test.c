@@ -276,8 +276,8 @@ static void test_contacts_fuses_and_explosions(void)
     assert(e->movetype==MOVETYPE_FLYMISSILE&&e->solid==SOLID_BBOX&&e->clipmask==MASK_SHOT&&e->touch==Mortar_Touch);
     assert(e->s.effects==EF_GRENADE&&!strcmp(models[e->s.modelindex],"models/objects/grenade/tris.md2"));
     e->touch(e,owner,NULL,NULL);assert(e->inuse);
-    e->touch(e,&target,NULL,NULL);assert(!e->inuse&&direct_damage==500&&direct_mod==MOD_BFG_BLAST);
-    assert(splash_damage==500&&splash_radius==480&&splash_mod==MOD_BFG_BLAST&&bytes[1]==TE_MORTAR_EXPLOSION);
+    e->touch(e,&target,NULL,NULL);assert(!e->inuse&&direct_damage==500&&direct_mod==MOD_MORTAR);
+    assert(splash_damage==500&&splash_radius==480&&splash_mod==MOD_MORTAR&&bytes[1]==TE_MORTAR_EXPLOSION);
     /* Open sky: falls the full drop height's worth of the remaining time. */
     owner=reset(false);add_slab(-1e6f,0,false);fire_mortar(owner,start,eye,down,500,480);e=mortar_strike();
     level.time=20.3f;e->think(e);near(e->speed,1000);near(e->nextthink,21.6f-1000/1200.0f);
@@ -292,7 +292,7 @@ static void test_contacts_fuses_and_explosions(void)
     owner=reset(false);add_slab(-1e6f,0,false);add_roof(200,240,-1e9f,1e9f,false);
     fire_mortar(owner,start,eye,down,500,480);e=last_projectile();
     e->touch(e,&entities[0],NULL,&plain_surface);
-    assert(!e->inuse&&splash_calls==1&&splash_damage==500&&splash_mod==MOD_BFG_BLAST&&bytes[1]==TE_MORTAR_EXPLOSION);
+    assert(!e->inuse&&splash_calls==1&&splash_damage==500&&splash_mod==MOD_MORTAR&&bytes[1]==TE_MORTAR_EXPLOSION);
     }
     puts("PASS impacts/fuses: owner and sky handling, bouncing, direct/splash damage, cooked/held grenades, water and mortar explosions");
 }

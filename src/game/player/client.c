@@ -446,6 +446,9 @@ ClientObituary(edict_t *self, edict_t *inflictor /* unused */,
 				case MOD_PROX_MINE:
 					message = "got caught in their own mine blast";
 					break;
+				case MOD_MORTAR:
+					message = "called a mortar strike on their own position";
+					break;
 				case MOD_HG_SPLASH:
 				case MOD_G_SPLASH:
 
@@ -604,6 +607,10 @@ ClientObituary(edict_t *self, edict_t *inflictor /* unused */,
 				case MOD_PROX_MINE:
 					message = "triggered";
 					message2 = "'s proximity mine";
+					break;
+				case MOD_MORTAR:
+					message = "was shelled by";
+					message2 = "'s mortar";
 					break;
 				case MOD_HELD_GRENADE:
 					message = "feels";

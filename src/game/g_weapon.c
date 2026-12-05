@@ -1176,11 +1176,11 @@ Mortar_Explode(edict_t *ent)
 	if (ent->enemy && ent->enemy->takedamage)
 	{
 		T_Damage(ent->enemy, ent, ent->owner, ent->velocity, ent->s.origin,
-				vec3_origin, ent->dmg, 0, 0, MOD_BFG_BLAST);
+				vec3_origin, ent->dmg, 0, 0, MOD_MORTAR);
 	}
 
 	T_RadiusDamage(ent, ent->owner, ent->dmg, ent->enemy, ent->dmg_radius,
-			MOD_BFG_BLAST);
+			MOD_MORTAR);
 
 	VectorMA(ent->s.origin, -0.02, ent->velocity, origin);
 	gi.WriteByte(svc_temp_entity);
