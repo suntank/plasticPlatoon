@@ -23,20 +23,97 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 static pp_color_pic_cache_t color_pic_cache;
 
+#define	MAX_RIMAGES	1024
+static image_t		*r_whitetexture_mip = NULL;
+static image_t		r_images[MAX_RIMAGES];
+static int		numr_images;
+static int		image_max = 0;
+
+#define IMAGE_HASH_SIZE 2048
+#define IMAGE_HASH_MASK (IMAGE_HASH_SIZE - 1)
+static short image_hash_head[IMAGE_HASH_SIZE];
+static short image_hash_next[MAX_RIMAGES];
+
+static unsigned int
+ImageHash_Bucket(const char *name)
+{
+	unsigned int h = 2166136261u;
+	for (const char *p = name; *p; p++)
+	{
+		h ^= (unsigned char)*p;
+		h *= 16777619u;
+	}
+	return h & IMAGE_HASH_MASK;
+}
+
+static image_t *
+ImageHash_Find(const char *name)
+{
+	unsigned int b = ImageHash_Bucket(name);
+	for (int slot = image_hash_head[b]; slot; slot = image_hash_next[slot - 1])
+	{
+		image_t *image = &r_images[slot - 1];
+		if (!strcmp(name, image->name))
+		{
+			return image;
+		}
+	}
+	return NULL;
+}
+
+static void
+ImageHash_Remove(int idx)
+{
+	unsigned int b;
+	short *link;
+	if (idx < 0 || idx >= MAX_RIMAGES || !r_images[idx].name[0])
+	{
+		return;
+	}
+	b = ImageHash_Bucket(r_images[idx].name);
+	link = &image_hash_head[b];
+	while (*link)
+	{
+		if (*link == idx + 1)
+		{
+			*link = image_hash_next[idx];
+			image_hash_next[idx] = 0;
+			return;
+		}
+		link = &image_hash_next[*link - 1];
+	}
+}
+
+static void
+ImageHash_Insert(int idx)
+{
+	unsigned int b;
+	if (idx < 0 || idx >= MAX_RIMAGES || !r_images[idx].name[0])
+	{
+		return;
+	}
+	ImageHash_Remove(idx);
+	b = ImageHash_Bucket(r_images[idx].name);
+	image_hash_next[idx] = image_hash_head[b];
+	image_hash_head[b] = (short)(idx + 1);
+}
+
+static void
+ImageHash_Reset(void)
+{
+	memset(image_hash_head, 0, sizeof(image_hash_head));
+	memset(image_hash_next, 0, sizeof(image_hash_next));
+}
+
 static void
 R_ReleaseColorPicture(void *ptr)
 {
 	image_t *image = ptr;
 	if (image->type != it_pic || !PP_IsColorADSPicture(image->name)) return;
 	free(image->pixels[0]);
+	ImageHash_Remove((int)(image - r_images));
 	memset(image, 0, sizeof(*image));
 }
-
-#define	MAX_RIMAGES	1024
-static image_t		*r_whitetexture_mip = NULL;
-static image_t		r_images[MAX_RIMAGES];
-static int		numr_images;
-static int		image_max = 0;
 
 
 /*
@@ -327,6 +404,7 @@ R_LoadPic8(const char *name, const byte *pic, int width, int realwidth, int heig
 		R_RestoreMips(image, 0);
 	}
 
+	ImageHash_Insert((int)(image - r_images));
 	return image;
 }
 
@@ -512,7 +590,6 @@ R_FindImage(const char *originname, imagetype_t type)
 	const char* ext;
 	image_t *image;
 	size_t len;
-	int i;
 
 	if (!originname)
 	{
@@ -549,14 +626,12 @@ R_FindImage(const char *originname, imagetype_t type)
 	namewe[len] = 0;
 
 	// look for it
-	for (i=0, image=r_images ; i<numr_images ; i++,image++)
+	image = ImageHash_Find(name);
+	if (image)
 	{
-		if (!strcmp(name, image->name))
-		{
-			image->registration_sequence = registration_sequence;
-			PP_TouchColorPicture(&color_pic_cache, image, name, R_ReleaseColorPicture);
-			return image;
-		}
+		image->registration_sequence = registration_sequence;
+		PP_TouchColorPicture(&color_pic_cache, image, name, R_ReleaseColorPicture);
+		return image;
 	}
 
 	//
@@ -600,6 +675,7 @@ R_FreeUnusedImages (void)
 			continue; // don't free pics
 		// free it
 		free (image->pixels[0]); // the other mip levels just follow
+		ImageHash_Remove(i);
 		memset(image, 0, sizeof(*image));
 	}
 }
@@ -706,6 +782,7 @@ void
 R_InitImages (void)
 {
 	memset(&color_pic_cache, 0, sizeof(color_pic_cache));
+	ImageHash_Reset();
 	unsigned char * table16to8;
 	registration_sequence = 1;
 	image_max = 0;
@@ -755,6 +832,7 @@ R_ShutdownImages (void)
 
 		memset(image, 0, sizeof(*image));
 	}
+	ImageHash_Reset();
 
 	if (d_16to8table)
 		free(d_16to8table);

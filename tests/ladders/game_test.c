@@ -163,9 +163,14 @@ Trace(vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *pass, int mas
 	static csurface_t surface; /* the engine never returns a null surface */
 	vec3_t zero = {0, 0, 0};
 	trace_t trace = {.fraction = 1, .surface = &surface};
+	qboolean position = VectorCompare(start, end);
 
 	for (size_t i = 0; i < ARRLEN(boxes); ++i)
-		if (boxes[i].contents & mask)
+		/* qbsp marks the leaves a solid brush fills CONTENTS_SOLID alone, and
+		 * CM_TestInLeaf skips a leaf whose contents miss the mask. A position
+		 * test without CONTENTS_SOLID therefore never sees a solid ladder. */
+		if ((boxes[i].contents & mask) && !(position &&
+				(boxes[i].contents & CONTENTS_SOLID) && !(mask & CONTENTS_SOLID)))
 			Clip(&boxes[i], start, mins ? mins : zero, maxs ? maxs : zero, end, &trace);
 	for (int i = 0; i < 3; ++i)
 		trace.endpos[i] = start[i] + trace.fraction * (end[i] - start[i]);

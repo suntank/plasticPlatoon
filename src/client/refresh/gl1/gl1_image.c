@@ -30,6 +30,86 @@
 
 static pp_color_pic_cache_t color_pic_cache;
 
+image_t gltextures[MAX_GLTEXTURES];
+int numgltextures;
+static int image_max = 0;
+
+#define IMAGE_HASH_SIZE 2048
+#define IMAGE_HASH_MASK (IMAGE_HASH_SIZE - 1)
+static short image_hash_head[IMAGE_HASH_SIZE];
+static short image_hash_next[MAX_GLTEXTURES];
+
+static unsigned int
+ImageHash_Bucket(const char *name)
+{
+	unsigned int h = 2166136261u;
+	for (const char *p = name; *p; p++)
+	{
+		h ^= (unsigned char)*p;
+		h *= 16777619u;
+	}
+	return h & IMAGE_HASH_MASK;
+}
+
+static image_t *
+ImageHash_Find(const char *name)
+{
+	unsigned int b = ImageHash_Bucket(name);
+	for (int slot = image_hash_head[b]; slot; slot = image_hash_next[slot - 1])
+	{
+		image_t *image = &gltextures[slot - 1];
+		if (!strcmp(name, image->name))
+		{
+			return image;
+		}
+	}
+	return NULL;
+}
+
+static void
+ImageHash_Remove(int idx)
+{
+	unsigned int b;
+	short *link;
+	if (idx < 0 || idx >= MAX_GLTEXTURES || !gltextures[idx].name[0])
+	{
+		return;
+	}
+	b = ImageHash_Bucket(gltextures[idx].name);
+	link = &image_hash_head[b];
+	while (*link)
+	{
+		if (*link == idx + 1)
+		{
+			*link = image_hash_next[idx];
+			image_hash_next[idx] = 0;
+			return;
+		}
+		link = &image_hash_next[*link - 1];
+	}
+}
+
+static void
+ImageHash_Insert(int idx)
+{
+	unsigned int b;
+	if (idx < 0 || idx >= MAX_GLTEXTURES || !gltextures[idx].name[0])
+	{
+		return;
+	}
+	ImageHash_Remove(idx);
+	b = ImageHash_Bucket(gltextures[idx].name);
+	image_hash_next[idx] = image_hash_head[b];
+	image_hash_head[b] = (short)(idx + 1);
+}
+
+static void
+ImageHash_Reset(void)
+{
+	memset(image_hash_head, 0, sizeof(image_hash_head));
+	memset(image_hash_next, 0, sizeof(image_hash_next));
+}
+
 static void
 R_ReleaseColorPicture(void *ptr)
 {
@@ -39,12 +119,9 @@ R_ReleaseColorPicture(void *ptr)
 	for (unit = 0; unit < MAX_TEXTURE_UNITS; unit++)
 		if (gl_state.currenttextures[unit] == image->texnum) gl_state.currenttextures[unit] = -1;
 	glDeleteTextures(1, (GLuint *)&image->texnum);
+	ImageHash_Remove((int)(image - gltextures));
 	memset(image, 0, sizeof(*image));
 }
-
-image_t gltextures[MAX_GLTEXTURES];
-int numgltextures;
-static int image_max = 0;
 extern qboolean scrap_dirty;
 extern byte scrap_texels[MAX_SCRAPS][SCRAP_WIDTH * SCRAP_HEIGHT];
 
@@ -1151,6 +1228,7 @@ R_LoadPic(const char *name, byte *pic, int width, int realwidth,
 		}
 	}
 
+	ImageHash_Insert((int)(image - gltextures));
 	return image;
 }
 
@@ -1164,7 +1242,6 @@ R_FindImage(const char *originname, imagetype_t type)
 	const char* ext;
 	image_t *image;
 	size_t len;
-	int i;
 
 	if (!originname)
 	{
@@ -1195,14 +1272,12 @@ R_FindImage(const char *originname, imagetype_t type)
 	namewe[len] = 0;
 
 	/* look for it */
-	for (i = 0, image = gltextures; i < numgltextures; i++, image++)
+	image = ImageHash_Find(name);
+	if (image)
 	{
-		if (!strcmp(name, image->name))
-		{
-			image->registration_sequence = registration_sequence;
-			PP_TouchColorPicture(&color_pic_cache, image, name, R_ReleaseColorPicture);
-			return image;
-		}
+		image->registration_sequence = registration_sequence;
+		PP_TouchColorPicture(&color_pic_cache, image, name, R_ReleaseColorPicture);
+		return image;
 	}
 
 	//
@@ -1260,6 +1335,7 @@ R_FreeUnusedImages(void)
 
 		/* free it */
 		glDeleteTextures(1, (GLuint *)&image->texnum);
+		ImageHash_Remove(i);
 		memset(image, 0, sizeof(*image));
 	}
 }
@@ -1295,6 +1371,7 @@ void
 R_InitImages(void)
 {
 	memset(&color_pic_cache, 0, sizeof(color_pic_cache));
+	ImageHash_Reset();
 	byte *colormap;
 	int i;
 	float m;
@@ -1409,5 +1486,6 @@ R_ShutdownImages(void)
 		glDeleteTextures(1, (GLuint *)&image->texnum);
 		memset(image, 0, sizeof(*image));
 	}
+	ImageHash_Reset();
 }
 

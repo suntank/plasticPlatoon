@@ -767,13 +767,14 @@ G_SetStats(edict_t *ent)
 			stats[STAT_LAYOUTS] |= LAYOUT_HELICOPTER_LANDED;
 		}
 	}
-	else if (!level.intermissiontime && !ground_vehicle && stats[STAT_COOP_RESCUE] != COOP_RESCUE_IN_REACH)
+	else if (!(ent->svflags & SVF_BOT) && !level.intermissiontime && !ground_vehicle &&
+		stats[STAT_COOP_RESCUE] != COOP_RESCUE_IN_REACH)
 	{
 		stats[STAT_LAYOUTS] |= PP_HelicopterBoardingTarget(ent) ? LAYOUT_HELICOPTER_BOARD :
 			PP_GroundVehicleBoardingHint(ent);
 
 		if (!(stats[STAT_LAYOUTS] & (LAYOUT_HELICOPTER_BOARD | LAYOUT_TANK_BOARD |
-			LAYOUT_JEEP_BOARD)) && PP_Ladder_CanGrab(ent))
+			LAYOUT_JEEP_BOARD)) && PP_Ladder_CanGrabHint(ent))
 		{
 			stats[STAT_LAYOUTS] |= LAYOUT_LADDER_GRAB;
 		}

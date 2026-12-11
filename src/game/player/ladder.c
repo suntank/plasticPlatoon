@@ -69,8 +69,27 @@ Ladder_FindSurface(edict_t *ent, vec3_t origin, vec3_t mins, vec3_t maxs,
 	int steps = any_direction ? 8 : volume ? 7 : 3;
 	qboolean found = false;
 
-	for (int i = -steps; i <= (any_direction ? 7 : steps); ++i)
+	if (volume && !facing)
 	{
+		return true;
+	}
+
+	/* No CONTENTS_LADDER position test here as a shortcut: the compiler marks
+	 * the leaves a solid ladder fills CONTENTS_SOLID alone, so such a test
+	 * never finds one. */
+
+	for (int k = 0; k < (any_direction ? 16 : steps * 2 + 1); ++k)
+	{
+		int i;
+		if (!facing && !any_direction)
+		{
+			i = (k == 0) ? 0 : ((k & 1) ? ((k + 1) / 2) : -(k / 2));
+		}
+		else
+		{
+			i = -steps + k;
+		}
+
 		float yaw = (view_yaw + i * 22.5f) * (float)(M_PI / 180.0);
 		vec3_t dir = {cosf(yaw), sinf(yaw), 0}, end, normal;
 		trace_t trace;
@@ -95,6 +114,11 @@ Ladder_FindSurface(edict_t *ent, vec3_t origin, vec3_t mins, vec3_t maxs,
 			continue;
 		}
 
+		if (!facing)
+		{
+			return true;
+		}
+
 		score = trace.fraction * reach + (any_direction ? 0 : fabsf(i * 22.5f) * 0.5f);
 
 		if (score < best)
@@ -105,7 +129,7 @@ Ladder_FindSurface(edict_t *ent, vec3_t origin, vec3_t mins, vec3_t maxs,
 		}
 	}
 
-	if (!found && volume)
+	if (!found && volume && facing)
 	{
 		*facing = view_yaw;
 	}
@@ -114,7 +138,7 @@ Ladder_FindSurface(edict_t *ent, vec3_t origin, vec3_t mins, vec3_t maxs,
 }
 
 static qboolean
-Ladder_CanGrab(edict_t *ent)
+Ladder_CanGrab(edict_t *ent, qboolean check_vehicles)
 {
 	gclient_t *client = ent->client;
 
@@ -130,8 +154,13 @@ Ladder_CanGrab(edict_t *ent)
 	}
 
 	/* Use boards vehicles and revives teammates before it grabs ladders. */
-	if ((client->ps.stats[STAT_COOP_RESCUE] == COOP_RESCUE_IN_REACH) ||
-		PP_HelicopterBoardingTarget(ent) || PP_GroundVehicleBoardingHint(ent))
+	if (client->ps.stats[STAT_COOP_RESCUE] == COOP_RESCUE_IN_REACH)
+	{
+		return false;
+	}
+
+	if (check_vehicles &&
+		(PP_HelicopterBoardingTarget(ent) || PP_GroundVehicleBoardingHint(ent)))
 	{
 		return false;
 	}
@@ -142,11 +171,17 @@ Ladder_CanGrab(edict_t *ent)
 qboolean
 PP_Ladder_CanGrab(edict_t *ent)
 {
-	float facing;
-
-	return ent && Ladder_CanGrab(ent) &&
+	return ent && Ladder_CanGrab(ent, true) &&
 		Ladder_FindSurface(ent, ent->s.origin, ent->mins, ent->maxs,
-			ent->client->v_angle[YAW], false, &facing);
+			ent->client->v_angle[YAW], false, NULL);
+}
+
+qboolean
+PP_Ladder_CanGrabHint(edict_t *ent)
+{
+	return ent && Ladder_CanGrab(ent, false) &&
+		Ladder_FindSurface(ent, ent->s.origin, ent->mins, ent->maxs,
+			ent->client->v_angle[YAW], false, NULL);
 }
 
 static void
@@ -276,7 +311,7 @@ PP_Ladder_Use(edict_t *ent, const usercmd_t *ucmd)
 		return true;
 	}
 
-	if (!Ladder_CanGrab(ent) || !Ladder_FindSurface(ent, ent->s.origin, ent->mins,
+	if (!Ladder_CanGrab(ent, true) || !Ladder_FindSurface(ent, ent->s.origin, ent->mins,
 			ent->maxs, aim_yaw, false, &facing))
 	{
 		return false;

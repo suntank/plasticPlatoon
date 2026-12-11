@@ -14,6 +14,9 @@ typedef struct
 	vec3_t last_seen, aim, tracked_aim;
 	float aim_bias[2], aim_sample[2];
 	float distance;
+	short footing_forward, footing_side;
+	int footing_frame;
+	unsigned char throw_pitch_idx;
 } bot_combat_t;
 
 float BotCombat_WeaponPreference(const edict_t *ent, const gitem_t *weapon);

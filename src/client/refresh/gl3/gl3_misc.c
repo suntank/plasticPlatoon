@@ -126,6 +126,8 @@ GL3_ScreenShot(void)
 {
 	int w=vid.width, h=vid.height;
 
+	GL3_Draw_Flush2D();
+
 #ifdef YQ2_GL3_GLES
 	// My RPi4's GLES3 doesn't like GL_RGB, so use GL_RGBA with GLES
 	// TODO: we could convert the screenshot to RGB before writing

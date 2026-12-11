@@ -372,9 +372,11 @@ BotCombat_ClearBlast(edict_t *ent, const vec3_t landing, int radius)
  * as a tossed game entity. Mines need a mounting surface near the opponent. */
 static qboolean
 BotCombat_ThrowPath(edict_t *ent, edict_t *enemy, const pp_throwable_params_t *params,
-		qboolean mine, vec3_t angles, vec3_t landing)
+		qboolean mine, float target_distance, vec3_t angles, vec3_t landing)
 {
 	vec3_t forward, right, up, pos, velocity, offset;
+	float max_horiz = target_distance + params->radius;
+
 	AngleVectors(angles, forward, right, up);
 	VectorSet(offset, 8, 8, ent->viewheight - 8);
 	G_ProjectSource(ent->s.origin, offset, forward, right, pos);
@@ -384,11 +386,14 @@ BotCombat_ThrowPath(edict_t *ent, edict_t *enemy, const pp_throwable_params_t *p
 	else
 		VectorMA(velocity, 200, up, velocity);
 
-	for (int tick = 1; tick <= 14; tick++)
+	for (int tick = 1; tick <= 14; )
 	{
+		int step_ticks = (tick <= 2) ? 1 : 2;
+		float dt = step_ticks * FRAMETIME;
 		vec3_t next, delta, prediction;
-		velocity[2] -= sv_gravity->value * FRAMETIME;
-		VectorMA(pos, FRAMETIME, velocity, next);
+
+		velocity[2] -= sv_gravity->value * dt;
+		VectorMA(pos, dt, velocity, next);
 		trace_t tr = gi.trace(pos, NULL, NULL, next, ent, mine ? MASK_SOLID : MASK_SHOT);
 		if (tr.startsolid || tr.allsolid || (tr.surface && (tr.surface->flags & SURF_SKY)))
 			return false;
@@ -396,14 +401,22 @@ BotCombat_ThrowPath(edict_t *ent, edict_t *enemy, const pp_throwable_params_t *p
 		{
 			if (tr.ent != enemy && (!tr.ent || tr.ent->solid != SOLID_BSP))
 				return false;
-			VectorMA(enemy->s.origin, Q_min(tick * FRAMETIME, 0.5f), enemy->velocity, prediction);
+			VectorMA(enemy->s.origin, Q_min((tick + step_ticks - 1) * FRAMETIME, 0.5f), enemy->velocity, prediction);
 			VectorSubtract(tr.endpos, prediction, delta);
 			if (tr.ent != enemy && VectorLength(delta) > (mine ? 84 : params->radius * 0.55f))
 				return false;
 			VectorCopy(tr.endpos, landing);
 			return BotCombat_ClearBlast(ent, landing, params->radius);
 		}
+		if (next[2] < enemy->s.origin[2] - 64.0f)
+		{
+			float dx = next[0] - ent->s.origin[0];
+			float dy = next[1] - ent->s.origin[1];
+			if (dx * dx + dy * dy > max_horiz * max_horiz)
+				return false;
+		}
 		VectorCopy(next, pos);
+		tick += step_ticks;
 	}
 	return false;
 }
@@ -415,6 +428,7 @@ BotCombat_PrepareThrow(edict_t *ent, bot_combat_t *combat)
 	if (!combat->visible || level.framenum < combat->react_frame || !ent->groundentity)
 	{
 		combat->throw_item = NULL;
+		combat->throw_pitch_idx = 0;
 		return false;
 	}
 	if (combat->throw_item)
@@ -428,9 +442,12 @@ BotCombat_PrepareThrow(edict_t *ent, bot_combat_t *combat)
 	}
 	if (level.time < combat->throw_after)
 		return false;
-	combat->throw_after = level.time + 0.8f;
 	if (combat->distance < 220 || combat->distance > 680 || !enemy->groundentity)
+	{
+		combat->throw_after = level.time + 0.8f;
+		combat->throw_pitch_idx = 0;
 		return false;
+	}
 
 	gitem_t *frag = FindItemByClassname("ammo_grenades");
 	gitem_t *mine_item = FindItemByClassname("ammo_prox_mines");
@@ -439,7 +456,11 @@ BotCombat_PrepareThrow(edict_t *ent, bot_combat_t *combat)
 		level.framenum >= combat->contact_frame + 7;
 	gitem_t *item = lingering && ent->client->pers.inventory[ITEM_INDEX(mine_item)] ? mine_item : frag;
 	if (!ent->client->pers.inventory[ITEM_INDEX(item)])
+	{
+		combat->throw_after = level.time + 0.8f;
+		combat->throw_pitch_idx = 0;
 		return false;
+	}
 	qboolean mine = item == mine_item;
 	const pp_throwable_params_t *params = PP_Throwable_GetParams(mine ? AMMO_THROWABLE_MINE : AMMO_THROWABLE_GRENADE);
 	vec3_t eye, target, direct, landing;
@@ -448,11 +469,15 @@ BotCombat_PrepareThrow(edict_t *ent, bot_combat_t *combat)
 	target[2] += mine ? enemy->mins[2] : 4;
 	BotCombat_Direction(eye, target, direct);
 	static const float pitches[] = {0, 10, -10, -20, -30, -40};
-	for (int i = 0; i < ARRLEN(pitches); i++)
+	int pitch_count = (int)ARRLEN(pitches);
+	int start_idx = combat->throw_pitch_idx % pitch_count;
+
+	for (int attempt = 0; attempt < 2; attempt++)
 	{
+		int idx = (start_idx + attempt) % pitch_count;
 		VectorCopy(direct, combat->throw_angles);
-		combat->throw_angles[PITCH] += pitches[i];
-		if (!BotCombat_ThrowPath(ent, enemy, params, mine, combat->throw_angles, landing))
+		combat->throw_angles[PITCH] += pitches[idx];
+		if (!BotCombat_ThrowPath(ent, enemy, params, mine, combat->distance, combat->throw_angles, landing))
 			continue;
 
 		if (mine)
@@ -463,14 +488,23 @@ BotCombat_PrepareThrow(edict_t *ent, bot_combat_t *combat)
 				vec3_t delta;
 				VectorSubtract(landing, placed->s.origin, delta);
 				if (placed->owner == ent && VectorLength(delta) < 128)
+				{
+					combat->throw_after = level.time + 0.8f;
+					combat->throw_pitch_idx = 0;
 					return false;
+				}
 			}
 		}
 		combat->throw_item = item;
 		combat->throw_enemy = combat->enemy;
+		combat->throw_after = level.time + 0.8f;
+		combat->throw_pitch_idx = 0;
 		VectorCopy(enemy->s.origin, combat->throw_target);
 		return true;
 	}
+
+	combat->throw_pitch_idx = (unsigned char)((start_idx + 2) % pitch_count);
+	combat->throw_after = level.time + (combat->throw_pitch_idx ? 0.3f : 0.8f);
 	return false;
 }
 
@@ -668,7 +702,20 @@ BotCombat_Run(edict_t *ent, bot_combat_t *combat, edict_t *perch)
 			if (distance < 550 && preferred > 76)
 				cmd.sidemove = ((level.framenum / 7 + (ent - g_edicts)) & 1) ? 125 : -125;
 			if (cmd.forwardmove || cmd.sidemove)
-				BotCombat_FindFooting(ent, angles, &cmd);
+			{
+				if (combat->footing_frame != level.framenum)
+				{
+					BotCombat_FindFooting(ent, angles, &cmd);
+					combat->footing_forward = cmd.forwardmove;
+					combat->footing_side = cmd.sidemove;
+					combat->footing_frame = level.framenum;
+				}
+				else
+				{
+					cmd.forwardmove = combat->footing_forward;
+					cmd.sidemove = combat->footing_side;
+				}
+			}
 		}
 		ClientThink(ent, &cmd);
 		if (throwing && !ent->deadflag && fabsf(remainderf(angles[YAW] - desired[YAW], 360)) < 2 &&
@@ -681,7 +728,7 @@ BotCombat_Run(edict_t *ent, bot_combat_t *combat, edict_t *perch)
 			combat->throw_item = NULL;
 			BotCombat_Eye(ent, eye);
 			if (BotCombat_ConfirmTarget(ent, combat, eye, &distance) &&
-				BotCombat_ThrowPath(ent, opponent, params, mine, ent->client->v_angle, landing))
+				BotCombat_ThrowPath(ent, opponent, params, mine, distance, ent->client->v_angle, landing))
 			{
 				PP_ThrowQuickGrenade(ent, item);
 				combat->throw_after = level.time + (mine ? 7 : 4);

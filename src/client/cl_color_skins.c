@@ -3,6 +3,8 @@
 #include "header/client.h"
 
 #define COLOR_IMAGE_CACHE 1024
+#define COLOR_IMAGE_HASH_SIZE 2048
+#define COLOR_IMAGE_HASH_MASK (COLOR_IMAGE_HASH_SIZE - 1)
 
 typedef struct
 {
@@ -14,6 +16,19 @@ typedef struct
 
 static color_image_t color_images[COLOR_IMAGE_CACHE];
 static int color_image_count;
+static short color_image_hash[COLOR_IMAGE_HASH_SIZE];
+
+static unsigned int
+CL_ColorImageHash(const char *path, qboolean pic)
+{
+	unsigned int h = pic ? 2166136261u : 2166136263u;
+	for (const char *p = path; *p; p++)
+	{
+		h ^= (unsigned char)*p;
+		h *= 16777619u;
+	}
+	return h & COLOR_IMAGE_HASH_MASK;
+}
 
 void
 CL_ClearColorSkins(void)
@@ -21,6 +36,7 @@ CL_ClearColorSkins(void)
 	/* Renderer registration changes invalidate image pointers, including
 	 * negative lookups from a previous asset generation. */
 	memset(color_images, 0, sizeof(color_images));
+	memset(color_image_hash, 0, sizeof(color_image_hash));
 	color_image_count = 0;
 }
 
@@ -28,16 +44,25 @@ static color_image_t *
 CL_ColorImage(const char *path, qboolean pic)
 {
 	color_image_t *entry;
-	int i;
-	for (i = 0; i < color_image_count; i++)
+	unsigned int slot = CL_ColorImageHash(path, pic);
+	int idx;
+
+	while (color_image_hash[slot] != 0)
 	{
-		entry = &color_images[i];
-		if (entry->pic == pic && !strcmp(entry->path, path)) return entry;
+		entry = &color_images[color_image_hash[slot] - 1];
+		if (entry->pic == pic && !strcmp(entry->path, path))
+		{
+			return entry;
+		}
+		slot = (slot + 1) & COLOR_IMAGE_HASH_MASK;
 	}
+
 	if (color_image_count == COLOR_IMAGE_CACHE) return NULL;
-	entry = &color_images[color_image_count++];
+	idx = color_image_count++;
+	entry = &color_images[idx];
 	Q_strlcpy(entry->path, path, sizeof(entry->path));
 	entry->pic = pic;
+	color_image_hash[slot] = (short)(idx + 1);
 	/* Variant fallbacks are expected, not missing-model warnings. */
 	{
 		char file[MAX_QPATH];

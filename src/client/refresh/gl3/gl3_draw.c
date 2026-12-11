@@ -31,11 +31,21 @@ unsigned d_8to24table[256];
 
 gl3image_t *draw_chars;
 
-static GLuint vbo2D = 0, vao2D = 0, vao2Dcolor = 0; // vao2D is for textured rendering, vao2Dcolor for color-only
+static GLuint vbo2D = 0, vao2D = 0, vao2Dcolor = 0, ebo2D = 0; // vao2D is for textured rendering, vao2Dcolor for color-only
+
+#define MAX_2D_QUADS 1024
+static GLfloat batch2D_verts[MAX_2D_QUADS * 16];
+static int batch2D_count = 0;
+static GLuint batch2D_texnum = 0;
+static qboolean batch2D_blended = false;
+static void GL3_SetTextureBlending(qboolean enabled);
 
 void
 GL3_Draw_InitLocal(void)
 {
+	GLushort indices[MAX_2D_QUADS * 6];
+	int i;
+
 	/* load console characters */
 	draw_chars = R_FindPic("conchars", (findimage_t)GL3_FindImage);
 	if (!draw_chars)
@@ -44,12 +54,30 @@ GL3_Draw_InitLocal(void)
 			__func__);
 	}
 
+	batch2D_count = 0;
+	batch2D_texnum = 0;
+	batch2D_blended = false;
+
 	// set up attribute layout for 2D textured rendering
 	glGenVertexArrays(1, &vao2D);
 	glBindVertexArray(vao2D);
 
 	glGenBuffers(1, &vbo2D);
 	GL3_BindVBO(vbo2D);
+
+	for (i = 0; i < MAX_2D_QUADS; i++)
+	{
+		GLushort base = (GLushort)(i * 4);
+		indices[i * 6 + 0] = base + 0;
+		indices[i * 6 + 1] = base + 1;
+		indices[i * 6 + 2] = base + 2;
+		indices[i * 6 + 3] = base + 2;
+		indices[i * 6 + 4] = base + 1;
+		indices[i * 6 + 5] = base + 3;
+	}
+	glGenBuffers(1, &ebo2D);
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo2D);
+	glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);
 
 	GL3_UseProgram(gl3state.si2D.shaderProgram);
 
@@ -73,18 +101,97 @@ GL3_Draw_InitLocal(void)
 	glEnableVertexAttribArray(GL3_ATTRIB_POSITION);
 	qglVertexAttribPointer(GL3_ATTRIB_POSITION, 2, GL_FLOAT, GL_FALSE, 2*sizeof(float), 0);
 
-	GL3_BindVAO(0);
+	glBindVertexArray(0);
+	gl3state.currentVAO = 0;
 }
 
 void
 GL3_Draw_ShutdownLocal(void)
 {
+	batch2D_count = 0;
+	glDeleteBuffers(1, &ebo2D);
+	ebo2D = 0;
 	glDeleteBuffers(1, &vbo2D);
 	vbo2D = 0;
 	glDeleteVertexArrays(1, &vao2D);
 	vao2D = 0;
 	glDeleteVertexArrays(1, &vao2Dcolor);
 	vao2Dcolor = 0;
+}
+
+void
+GL3_Draw_Flush2D(void)
+{
+	int count;
+	qboolean blended;
+
+	if (batch2D_count <= 0)
+	{
+		return;
+	}
+
+	count = batch2D_count;
+	blended = batch2D_blended;
+	batch2D_count = 0;
+
+	GL3_UseProgram(gl3state.si2D.shaderProgram);
+	GL3_Bind(batch2D_texnum);
+	GL3_BindVAO(vao2D);
+	GL3_BindVBO(vbo2D);
+	glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(count * 16 * sizeof(GLfloat)),
+		batch2D_verts, GL_STREAM_DRAW);
+	PP_PERF(dynamic_vertex_bytes, count * 16 * sizeof(GLfloat));
+
+	if (blended)
+	{
+		GL3_SetTextureBlending(true);
+	}
+
+	PP_DrawElements(GL_TRIANGLES, count * 6, GL_UNSIGNED_SHORT, 0);
+
+	if (blended)
+	{
+		GL3_SetTextureBlending(false);
+	}
+}
+
+static void
+queueTexturedQuad(GLuint texnum, qboolean blended, const GLfloat vertices[16])
+{
+	if (gl_nobind && gl_nobind->value && draw_chars)
+	{
+		texnum = draw_chars->texnum;
+	}
+
+	if (batch2D_count >= MAX_2D_QUADS ||
+		(batch2D_count > 0 && (batch2D_texnum != texnum || batch2D_blended != blended)))
+	{
+		GL3_Draw_Flush2D();
+	}
+
+	if (batch2D_count == 0)
+	{
+		batch2D_texnum = texnum;
+		batch2D_blended = blended;
+	}
+
+	memcpy(&batch2D_verts[batch2D_count * 16], vertices, 16 * sizeof(GLfloat));
+	batch2D_count++;
+}
+
+static void
+queueTexturedRectangle(GLuint texnum, qboolean blended, float x, float y, float w, float h,
+                       float sl, float tl, float sh, float th)
+{
+	GLfloat vBuf[16] = {
+	//  X,   Y,   S,  T
+		x,   y+h, sl, th,
+		x,   y,   sl, tl,
+		x+w, y+h, sh, th,
+		x+w, y,   sh, tl
+	};
+
+	queueTexturedQuad(texnum, blended, vBuf);
 }
 
 /* Draw a textured triangle strip after binding its texture and shader. */
@@ -155,11 +262,8 @@ GL3_Draw_CharScaled(int x, int y, int num, float scale)
 
 	scaledSize = 8*scale;
 
-	// TODO: batchen?
-
-	GL3_UseProgram(gl3state.si2D.shaderProgram);
-	GL3_Bind(draw_chars->texnum);
-	drawTexturedRectangle(x, y, scaledSize, scaledSize, fcol, frow, fcol+size, frow+size);
+	queueTexturedRectangle(draw_chars->texnum, false,
+		x, y, scaledSize, scaledSize, fcol, frow, fcol+size, frow+size);
 }
 
 gl3image_t *
@@ -185,8 +289,8 @@ GL3_Draw_GetPicSize(int *w, int *h, const char *pic)
 	*h = gl->height;
 }
 
-void
-GL3_Draw_StretchPic(int x, int y, int w, int h, const char *pic)
+static void
+GL3_Draw_StretchPicInternal(int x, int y, int w, int h, const char *pic, qboolean blended)
 {
 	gl3image_t *gl = R_FindPic(pic, (findimage_t)GL3_FindImage);
 
@@ -196,10 +300,13 @@ GL3_Draw_StretchPic(int x, int y, int w, int h, const char *pic)
 		return;
 	}
 
-	GL3_UseProgram(gl3state.si2D.shaderProgram);
-	GL3_Bind(gl->texnum);
+	queueTexturedRectangle(gl->texnum, blended, x, y, w, h, gl->sl, gl->tl, gl->sh, gl->th);
+}
 
-	drawTexturedRectangle(x, y, w, h, gl->sl, gl->tl, gl->sh, gl->th);
+void
+GL3_Draw_StretchPic(int x, int y, int w, int h, const char *pic)
+{
+	GL3_Draw_StretchPicInternal(x, y, w, h, pic, false);
 }
 
 void
@@ -212,10 +319,7 @@ GL3_Draw_PicScaled(int x, int y, const char *pic, float factor)
 		return;
 	}
 
-	GL3_UseProgram(gl3state.si2D.shaderProgram);
-	GL3_Bind(gl->texnum);
-
-	drawTexturedRectangle(x, y, gl->width*factor, gl->height*factor, gl->sl, gl->tl, gl->sh, gl->th);
+	queueTexturedRectangle(gl->texnum, false, x, y, gl->width*factor, gl->height*factor, gl->sl, gl->tl, gl->sh, gl->th);
 }
 
 /*
@@ -233,15 +337,14 @@ GL3_Draw_TileClear(int x, int y, int w, int h, const char *pic)
 		return;
 	}
 
-	GL3_UseProgram(gl3state.si2D.shaderProgram);
-	GL3_Bind(image->texnum);
-
-	drawTexturedRectangle(x, y, w, h, x/64.0f, y/64.0f, (x+w)/64.0f, (y+h)/64.0f);
+	queueTexturedRectangle(image->texnum, false, x, y, w, h, x/64.0f, y/64.0f, (x+w)/64.0f, (y+h)/64.0f);
 }
 
 void
 GL3_DrawFrameBufferObject(int x, int y, int w, int h, GLuint fboTexture, const float v_blend[4])
 {
+	GL3_Draw_Flush2D();
+
 	qboolean underwater = (r_newrefdef.rdflags & RDF_UNDERWATER) != 0;
 	gl3ShaderInfo_t* shader = underwater ? &gl3state.si2DpostProcessWater
 	                                     : &gl3state.si2DpostProcess;
@@ -285,9 +388,7 @@ GL3_SetTextureBlending(qboolean enabled)
 Q2_DLL_EXPORTED void
 R_DrawStretchPicBlended(int x, int y, int w, int h, const char *pic)
 {
-	GL3_SetTextureBlending(true);
-	GL3_Draw_StretchPic(x, y, w, h, pic);
-	GL3_SetTextureBlending(false);
+	GL3_Draw_StretchPicInternal(x, y, w, h, pic, true);
 }
 
 Q2_DLL_EXPORTED void
@@ -309,10 +410,7 @@ R_DrawRotatedPic(float x, float y, float size, float angle, const char *pic)
 		corners[2], corners[3], image->sh, image->tl
 	};
 
-	GL3_SetTextureBlending(true);
-	GL3_Bind(image->texnum);
-	drawTexturedQuad(vertices);
-	GL3_SetTextureBlending(false);
+	queueTexturedQuad(image->texnum, true, vertices);
 }
 
 Q2_DLL_EXPORTED void
@@ -324,6 +422,7 @@ R_SetUIOpacity(float opacity)
 	{
 		return;
 	}
+	GL3_Draw_Flush2D();
 	ui_opacity = opacity;
 	GL3_UseProgram(program);
 	glUniform1f(glGetUniformLocation(program, "uiFade"), 1.0f - opacity);
@@ -354,6 +453,8 @@ GL3_Draw_Fill(int x, int y, int w, int h, int c)
 	{
 		Com_Error(ERR_FATAL, "Draw_Fill: bad color");
 	}
+
+	GL3_Draw_Flush2D();
 
 	color.c = d_8to24table[c];
 
@@ -393,6 +494,8 @@ GL3_Draw_Flash(const float color[4], float x, float y, float w, float h)
 	{
 		return;
 	}
+
+	GL3_Draw_Flush2D();
 
 	int i=0;
 
@@ -435,6 +538,7 @@ GL3_Draw_StretchRaw(int x, int y, int w, int h, int cols, int rows, const byte *
 {
 	int i, j;
 
+	GL3_Draw_Flush2D();
 	GL3_Bind(0);
 
 	unsigned image32[320*240]; /* was 256 * 256, but we want a bit more space */

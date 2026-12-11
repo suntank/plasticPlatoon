@@ -1919,6 +1919,7 @@ GL3_SetLightLevel(entity_t *currententity)
 static void
 GL3_RenderFrame(refdef_t *fd)
 {
+	GL3_Draw_Flush2D();
 	PP_PerfBegin();
 	PP_GPUTimerBegin();
 	GL3_RenderView(fd);
@@ -1998,6 +1999,7 @@ GL3_Clear(void)
 void
 GL3_BeginFrame(float camera_separation)
 {
+	GL3_Draw_Flush2D();
 #if 0 // TODO: stereo stuff
 	gl_state.camera_separation = camera_separation;
 	// force a vid_restart if gl1_stereo has been modified.
@@ -2112,6 +2114,8 @@ GL3_SetPalette(const unsigned char *palette)
 {
 	int i;
 	byte *rp = (byte *)gl3_rawpalette;
+
+	GL3_Draw_Flush2D();
 
 	if (palette)
 	{

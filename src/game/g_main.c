@@ -34,6 +34,8 @@ spawn_temp_t st;
 
 int sm_meat_index;
 int snd_fry;
+int snd_rg_hum;
+int snd_bfg_hum;
 int meansOfDeath;
 
 edict_t *g_edicts;

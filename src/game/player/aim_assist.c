@@ -118,6 +118,7 @@ PP_AimAssist_Target(edict_t *player, edict_t *target, qboolean ads, float cone, 
 	point[2] = target->s.origin[2] + target->mins[2] +
 		(target->maxs[2] - target->mins[2]) * 0.6f;
 	VectorSubtract(point, eye, direction);
+	if (DotProduct(direction, direction) > range * range) return false;
 	distance = VectorLength(direction);
 	if (distance < 1.0f || distance > range) return false;
 	horizontal = hypotf(direction[0], direction[1]);
@@ -153,7 +154,8 @@ PP_AimAssist_Update(edict_t *ent, const usercmd_t *cmd)
 	gclient_t *client;
 	float range, cone, pitch = 0, yaw = 0, score = 0, dt, step;
 	qboolean close_target = false;
-	int target = 0, i, candidate_end;
+	int target = 0, i;
+	int limit = globals.num_edicts;
 	if (!state || !cmd) return;
 	PP_AimAssist_Init();
 	client = ent->client;
@@ -171,22 +173,30 @@ PP_AimAssist_Update(edict_t *ent, const usercmd_t *cmd)
 	range = PP_AimAssist_Value(assist_range, 1024, 64, 4096);
 	cone = PP_AimAssist_Value(state->ads ? assist_ads_cone : assist_hip_cone,
 		state->ads ? 8 : 6, 0, 20);
-	candidate_end = deathmatch->value ? Q_min(game.maxclients + 1, globals.num_edicts) : globals.num_edicts;
+	if (deathmatch->value)
+	{
+		int max_clients = game.maxclients > 0 ? game.maxclients + 1 : MAX_CLIENTS + 1;
+		limit = Q_min(max_clients, globals.num_edicts);
+	}
 	/* A retained target gets a release margin and a score advantage. Nearby
  * threats can still replace it when they become a clearly better target. */
-	if (state->target > 0 && state->target < candidate_end &&
+	if (limit > 1 && state->target > 0 && state->target < limit &&
 		PP_AimAssist_Target(ent, &g_edicts[state->target], state->ads, cone, 2, range,
 			&pitch, &yaw, &score, &close_target))
 	{
 		target = state->target;
 		score *= AIMASSIST_RETAIN_BIAS;
 	}
-	for (i = 1; i < candidate_end; ++i)
+	for (i = 1; i < limit; ++i)
 	{
+		edict_t *cand = &g_edicts[i];
 		float p, y, candidate_score = 0;
 		qboolean close;
-		if (i == target) continue;
-		if (PP_AimAssist_Target(ent, &g_edicts[i], state->ads, cone, 0, range, &p, &y, &candidate_score, &close) &&
+		if (i == target || !cand->inuse || !(cand->client || (cand->svflags & SVF_MONSTER)))
+		{
+			continue;
+		}
+		if (PP_AimAssist_Target(ent, cand, state->ads, cone, 0, range, &p, &y, &candidate_score, &close) &&
 			(!target || candidate_score < score))
 		{
 			target = i;

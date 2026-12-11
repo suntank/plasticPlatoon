@@ -30,13 +30,95 @@
 
 static pp_color_pic_cache_t color_pic_cache;
 
+gl3image_t gl3textures[MAX_GL3TEXTURES];
+int numgl3textures = 0;
+static int image_max = 0;
+
+#define IMAGE_HASH_SIZE 2048
+#define IMAGE_HASH_MASK (IMAGE_HASH_SIZE - 1)
+static short image_hash_head[IMAGE_HASH_SIZE];
+static short image_hash_next[MAX_GL3TEXTURES];
+
+static unsigned int
+ImageHash_Bucket(const char *name)
+{
+	unsigned int h = 2166136261u;
+	for (const char *p = name; *p; p++)
+	{
+		h ^= (unsigned char)*p;
+		h *= 16777619u;
+	}
+	return h & IMAGE_HASH_MASK;
+}
+
+static gl3image_t *
+ImageHash_Find(const char *name)
+{
+	unsigned int b = ImageHash_Bucket(name);
+	for (int slot = image_hash_head[b]; slot; slot = image_hash_next[slot - 1])
+	{
+		gl3image_t *image = &gl3textures[slot - 1];
+		if (!strcmp(name, image->name))
+		{
+			return image;
+		}
+	}
+	return NULL;
+}
+
+static void
+ImageHash_Remove(int idx)
+{
+	unsigned int b;
+	short *link;
+	if (idx < 0 || idx >= MAX_GL3TEXTURES || !gl3textures[idx].name[0])
+	{
+		return;
+	}
+	b = ImageHash_Bucket(gl3textures[idx].name);
+	link = &image_hash_head[b];
+	while (*link)
+	{
+		if (*link == idx + 1)
+		{
+			*link = image_hash_next[idx];
+			image_hash_next[idx] = 0;
+			return;
+		}
+		link = &image_hash_next[*link - 1];
+	}
+}
+
+static void
+ImageHash_Insert(int idx)
+{
+	unsigned int b;
+	if (idx < 0 || idx >= MAX_GL3TEXTURES || !gl3textures[idx].name[0])
+	{
+		return;
+	}
+	ImageHash_Remove(idx);
+	b = ImageHash_Bucket(gl3textures[idx].name);
+	image_hash_next[idx] = image_hash_head[b];
+	image_hash_head[b] = (short)(idx + 1);
+}
+
+static void
+ImageHash_Reset(void)
+{
+	memset(image_hash_head, 0, sizeof(image_hash_head));
+	memset(image_hash_next, 0, sizeof(image_hash_next));
+}
+
 static void
 GL3_ReleaseColorPicture(void *ptr)
 {
 	gl3image_t *image = ptr;
 	if (image->type != it_pic || !PP_IsColorADSPicture(image->name)) return;
+	GL3_Draw_Flush2D();
 	if (gl3state.currenttexture == image->texnum) gl3state.currenttexture = (GLuint)-1;
 	glDeleteTextures(1, &image->texnum);
+	ImageHash_Remove((int)(image - gl3textures));
 	memset(image, 0, sizeof(*image));
 }
 
@@ -57,10 +139,6 @@ glmode_t modes[] = {
 
 int gl_filter_min = GL_LINEAR_MIPMAP_NEAREST;
 int gl_filter_max = GL_LINEAR;
-
-gl3image_t gl3textures[MAX_GL3TEXTURES];
-int numgl3textures = 0;
-static int image_max = 0;
 
 void
 GL3_TextureMode(char *string)
@@ -608,6 +686,7 @@ GL3_LoadPic(char *name, byte *pic, int width, int realwidth,
 		}
 	}
 #endif // 0
+	ImageHash_Insert((int)(image - gl3textures));
 	return image;
 }
 
@@ -621,7 +700,6 @@ GL3_FindImage(const char *originname, imagetype_t type)
 	gl3image_t *image;
 	const char* ext;
 	size_t len;
-	int i;
 
 	if (!originname)
 	{
@@ -652,14 +730,12 @@ GL3_FindImage(const char *originname, imagetype_t type)
 	namewe[len] = 0;
 
 	/* look for it */
-	for (i = 0, image = gl3textures; i < numgl3textures; i++, image++)
+	image = ImageHash_Find(name);
+	if (image)
 	{
-		if (!strcmp(name, image->name))
-		{
-			image->registration_sequence = registration_sequence;
-			PP_TouchColorPicture(&color_pic_cache, image, name, GL3_ReleaseColorPicture);
-			return image;
-		}
+		image->registration_sequence = registration_sequence;
+		PP_TouchColorPicture(&color_pic_cache, image, name, GL3_ReleaseColorPicture);
+		return image;
 	}
 
 	//
@@ -694,6 +770,8 @@ GL3_FreeUnusedImages(void)
 	int i;
 	gl3image_t *image;
 
+	GL3_Draw_Flush2D();
+
 	/* never free r_notexture or particle texture */
 	gl3_notexture->registration_sequence = registration_sequence;
 	gl3_particletexture->registration_sequence = registration_sequence;
@@ -717,6 +795,7 @@ GL3_FreeUnusedImages(void)
 
 		/* free it */
 		glDeleteTextures(1, &image->texnum);
+		ImageHash_Remove(i);
 		memset(image, 0, sizeof(*image));
 	}
 }
@@ -751,6 +830,7 @@ GL3_ImageHasFreeSpace(void)
 void
 GL3_ShutdownImages(void)
 {
+	GL3_Draw_Flush2D();
 	memset(&color_pic_cache, 0, sizeof(color_pic_cache));
 	int i;
 	gl3image_t *image;
@@ -766,6 +846,7 @@ GL3_ShutdownImages(void)
 		glDeleteTextures(1, &image->texnum);
 		memset(image, 0, sizeof(*image));
 	}
+	ImageHash_Reset();
 }
 
 static qboolean IsNPOT(int v)
