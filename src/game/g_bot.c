@@ -382,6 +382,25 @@ Bot_TravelDistance(const vec3_t from, const vec3_t to)
 	return VectorLength(delta);
 }
 
+/* Whether another bot, nearer to it, is already on its way to this pickup.
+ * Without this every bot that respawns with a pistol makes for the same prize. */
+static qboolean
+Bot_Claimed(const edict_t *ent, int number, float distance)
+{
+	for (int i = 0; i < game.maxclients; i++)
+	{
+		const edict_t *other = &g_edicts[i + 1];
+		const bot_actor_t *actor = actors[i];
+		if (other == ent || !actor || !other->inuse || other->deadflag || !(other->svflags & SVF_BOT))
+			continue;
+		int destination = actor->plan.count ? actor->plan.stops[actor->plan.count - 1] : 0;
+		if ((actor->target == number || destination == number) &&
+			Bot_TravelDistance(other->s.origin, g_edicts[number].s.origin) < distance)
+			return true;
+	}
+	return false;
+}
+
 /* Estimate travel here. Only the selected leg gets a Pmove search. */
 static int
 Bot_Destination(edict_t *ent, bot_actor_t *actor, const bot_loadout_t *loadout, int incumbent)
@@ -412,6 +431,8 @@ Bot_Destination(edict_t *ent, bot_actor_t *actor, const bot_loadout_t *loadout, 
 			score *= 1.45f;
 		if (score <= best_score)
 			continue;
+		if (Bot_Claimed(ent, i, distance))
+			score *= 0.35f;
 		if (distance < 400)
 		{
 			trace_t tr = gi.trace(ent->s.origin, NULL, NULL, item->s.origin, ent, MASK_SOLID);
