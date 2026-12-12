@@ -1409,6 +1409,11 @@ Key_Event(int key, qboolean down, qboolean special)
 	cvar_t *fullscreen;
 	unsigned int time = Sys_Milliseconds();
 
+	if (key < 0 || key >= K_LAST)
+	{
+		return;
+	}
+
 	/* A controller's held buttons belong to that controller, including virtual
 	 * arrow keys from its stick. Route local players before the legacy shared
 	 * keyboard repeat/binding state can swallow another player's press. */
@@ -1629,8 +1634,8 @@ Key_Event(int key, qboolean down, qboolean special)
 		int layouts = ps->stats[STAT_LAYOUTS];
 		qboolean death_scoreboard = (layouts & LAYOUT_DEATHMATCH) && !ps->stats[STAT_SPECTATOR] &&
 			(ps->pmove.pm_type == PM_DEAD || ps->pmove.pm_type == PM_GIB);
-		if (cls.key_dest == key_game && ((layouts & (LAYOUT_QUARTERMASTER | LAYOUT_DM_AWARDS)) ||
-			((layouts & 3) && !death_scoreboard)))
+		if (cls.key_dest == key_game && (layouts & 3) && !death_scoreboard &&
+			!(layouts & (LAYOUT_QUARTERMASTER | LAYOUT_DM_AWARDS)))
 		{
 			Cbuf_AddText("cmd putaway\n");
 			return;

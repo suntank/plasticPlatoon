@@ -159,6 +159,10 @@ void SCR_DrawDeathmatchAwards(char *layout, const frame_t *frame, int left, int 
 void SCR_QuartermasterPurchase(const char *layout, cl_qm_purchase_t *purchase);
 void SCR_DrawQuartermaster(char *layout, const frame_t *frame, const cl_qm_purchase_t *purchase,
 	int left, int top, int width, int height, qboolean gamepad);
+void SCR_DrawViewportLayout(char *layout, const frame_t *frame, int playernum,
+	int left, int top, int width, int height);
+void SCR_DrawCenterStringInRect(const char *str, int left, int top, int width, int height, float scale);
+void SCR_CheckDrawPrimaryCenterStringInRect(int left, int top, int width, int height, float scale);
 void SCR_QuartermasterInput(int slot, const player_state_t *ps, usercmd_t *cmd);
 qboolean SCR_QuartermasterConfirm(void);
 

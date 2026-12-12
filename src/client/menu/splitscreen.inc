@@ -410,8 +410,9 @@ SplitScreenLobby_MenuDraw(void)
 
 	const ss_local_player_t *host = SS_GetSlot(0);
 	status = SS_AreAllSlotsReady() ?
-		(host->device_index == 1 ? "F10 to start" : "Player 1: Start") :
-		(match->team_deathmatch ? "Left / Right change team" : "Waiting for players to ready");
+		(host->device_index == 1 ? "F10: Start  |  Tab: Switch slot" : "Player 1: Start") :
+		(match->team_deathmatch ? "Left/Right: Team  |  Tab: Switch slot" :
+		 "Enter: Ready  |  Tab: Switch slot");
 	if (cls.realtime < s_splitscreen_notice_until)
 	{
 		status = s_splitscreen_notice;
@@ -476,11 +477,15 @@ SplitScreenLobby_MenuKey(int key)
 	/* Keyboard remains a setup fallback even when every player uses a pad. */
 	if (gamepad < 0 && key == K_TAB)
 	{
-		do
+		for (int step = 1; step <= SS_MAX_LOCAL_PLAYERS; ++step)
 		{
-			s_splitscreen_keyboard_slot = (s_splitscreen_keyboard_slot + 1) % SS_GetPlayerCount();
+			int next = (s_splitscreen_keyboard_slot + step) % SS_MAX_LOCAL_PLAYERS;
+			if (SS_GetSlot(next)->active)
+			{
+				s_splitscreen_keyboard_slot = next;
+				return menu_move_sound;
+			}
 		}
-		while (!SS_GetSlot(s_splitscreen_keyboard_slot)->active);
 		return menu_move_sound;
 	}
 	slot_index = gamepad < 0 && s_splitscreen_keyboard_slot >= 0 ?
@@ -528,10 +533,22 @@ SplitScreenLobby_MenuKey(int key)
 	}
 	if (menu_key == K_ESCAPE || menu_key == K_BACKSPACE || key == K_BTN_BACK)
 	{
-		if (slot_index == 0 && device == slot->device_index && !slot->ready)
+		if (slot_index == 0 && !slot->ready &&
+			(device == slot->device_index || gamepad < 0))
 		{
 			M_PopMenu();
 			return NULL;
+		}
+		if (slot_index > 0 && !slot->ready &&
+			(device == slot->device_index ||
+			 (gamepad < 0 && slot_index == s_splitscreen_keyboard_slot)))
+		{
+			SS_LeaveLobbySlot(slot_index);
+			if (gamepad < 0)
+			{
+				s_splitscreen_keyboard_slot = 0;
+			}
+			return menu_out_sound;
 		}
 		SS_SetSlotReady(slot_index, false);
 		s_splitscreen_lobby_cursor[slot_index] = SS_LOBBY_READY;

@@ -142,7 +142,7 @@ BeginIntermission(edict_t *targ)
 
 	level.intermissiontime = level.time;
 	level.changemap = targ->map;
-	new_unit = strchr(level.changemap, '*') != NULL;
+	new_unit = level.changemap && strchr(level.changemap, '*') != NULL;
 
 	/* Deployment and the Sandbreak debrief already have their own flow. */
 	mission_complete = QM_Campaign() &&
@@ -353,7 +353,7 @@ DeathmatchScoreboardMessage(edict_t *ent, edict_t *killer)
 					"xv %i yv %i picn %s ", x + 32, y, tag);
 			j = strlen(entry);
 
-			if (stringlength + j > 1024)
+			if (stringlength + j >= 1024)
 			{
 				break;
 			}
@@ -369,7 +369,7 @@ DeathmatchScoreboardMessage(edict_t *ent, edict_t *killer)
 				(level.framenum - cl->resp.enterframe) / 600);
 		j = strlen(entry);
 
-		if (stringlength + j > 1024)
+		if (stringlength + j >= 1024)
 		{
 			break;
 		}

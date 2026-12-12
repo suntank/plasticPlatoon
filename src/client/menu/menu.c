@@ -1503,6 +1503,7 @@ GamepadMenu_StatusPrompt(menuframework_s *m)
 char *controller_bindnames[][2] =
 {
 	{"+attack", "attack"},
+	{"+ads", "aim down sights"},
 	{"+walk", "hold to walk"},
 	{"quickgrenade", "quick grenade"},
 	{"cyclegrenade", "cycle throwables"},
@@ -1689,6 +1690,7 @@ M_Menu_ControllerButtons_f(void)
 
 char *controller_alt_bindnames[][2] =
 {
+	{"+ads", "aim down sights"},
 	{"quickgrenade", "quick grenade"},
 	{"cyclegrenade", "cycle throwables"},
 	{"weapnext", "next weapon"},
@@ -2638,6 +2640,7 @@ M_Menu_Joy_f(void)
 
 static menuframework_s s_options_menu;
 static menuaction_s s_options_defaults_action;
+static menuaction_s s_options_hudgameplay_action;
 static menuaction_s s_options_customize_options_action;
 static menuaction_s s_options_customize_joy_action;
 static menuslider_s s_options_sensitivity_slider;
@@ -2669,6 +2672,160 @@ static void
 PauseFocusFunc(void *unused)
 {
 	Cvar_SetValue("vid_pauseonfocuslost", (float)s_options_pauseonfocus_box.curvalue);
+}
+
+static menuframework_s s_hudgameplay_menu;
+static menuseparator_s s_hudgameplay_title;
+static menulist_s s_hg_hitmarker_box;
+static menulist_s s_hg_damagedir_box;
+static menulist_s s_hg_lowcues_box;
+static menulist_s s_hg_aimassist_box;
+static menulist_s s_hg_predictfire_box;
+static menulist_s s_hg_predictgun_box;
+static menulist_s s_hg_gamebirdhud_box;
+static menulist_s s_hg_showfps_box;
+static menulist_s s_hg_showspeed_box;
+
+static void
+HudGameplayCallback(void *unused)
+{
+	Cvar_SetValue("cl_hitmarker", (float)s_hg_hitmarker_box.curvalue);
+	Cvar_SetValue("cl_damagedir", (float)s_hg_damagedir_box.curvalue);
+	Cvar_SetValue("cl_lowcues", (float)s_hg_lowcues_box.curvalue);
+	Cvar_SetValue("cl_aimassist", (float)s_hg_aimassist_box.curvalue);
+	Cvar_SetValue("cl_predict_fire", (float)s_hg_predictfire_box.curvalue);
+	Cvar_SetValue("cl_predict_gun", (float)s_hg_predictgun_box.curvalue);
+	Cvar_SetValue("scr_gamebird_hud", (float)s_hg_gamebirdhud_box.curvalue);
+	Cvar_SetValue("cl_showfps", (float)s_hg_showfps_box.curvalue);
+	Cvar_SetValue("cl_showspeed", (float)s_hg_showspeed_box.curvalue);
+}
+
+static void
+HudGameplay_MenuInit(void)
+{
+	static const char *yes_no_names[] = {"no", "yes", 0};
+	static const char *fps_names[] = {"off", "fps", "min/max/avg", "full", 0};
+	static const char *speed_names[] = {"off", "top right", "crosshair", 0};
+	int y = 0;
+	float scale = SCR_GetMenuScale();
+
+	s_hudgameplay_menu.x = (int)(viddef.width * 0.50f);
+	s_hudgameplay_menu.nitems = 0;
+
+	s_hudgameplay_title.generic.type = MTYPE_SEPARATOR;
+	s_hudgameplay_title.generic.name = "HUD & Gameplay";
+	s_hudgameplay_title.generic.x = (int)(48 * scale);
+	s_hudgameplay_title.generic.y = y;
+
+	s_hg_hitmarker_box.generic.type = MTYPE_SPINCONTROL;
+	s_hg_hitmarker_box.generic.x = 0;
+	s_hg_hitmarker_box.generic.y = (y += 20);
+	s_hg_hitmarker_box.generic.name = "hit marker";
+	s_hg_hitmarker_box.generic.callback = HudGameplayCallback;
+	s_hg_hitmarker_box.itemnames = yes_no_names;
+	s_hg_hitmarker_box.curvalue = (Cvar_VariableValue("cl_hitmarker") != 0);
+
+	s_hg_damagedir_box.generic.type = MTYPE_SPINCONTROL;
+	s_hg_damagedir_box.generic.x = 0;
+	s_hg_damagedir_box.generic.y = (y += 10);
+	s_hg_damagedir_box.generic.name = "damage direction";
+	s_hg_damagedir_box.generic.callback = HudGameplayCallback;
+	s_hg_damagedir_box.itemnames = yes_no_names;
+	s_hg_damagedir_box.curvalue = (Cvar_VariableValue("cl_damagedir") != 0);
+
+	s_hg_lowcues_box.generic.type = MTYPE_SPINCONTROL;
+	s_hg_lowcues_box.generic.x = 0;
+	s_hg_lowcues_box.generic.y = (y += 10);
+	s_hg_lowcues_box.generic.name = "low health / ammo cues";
+	s_hg_lowcues_box.generic.callback = HudGameplayCallback;
+	s_hg_lowcues_box.itemnames = yes_no_names;
+	s_hg_lowcues_box.curvalue = (Cvar_VariableValue("cl_lowcues") != 0);
+
+	s_hg_aimassist_box.generic.type = MTYPE_SPINCONTROL;
+	s_hg_aimassist_box.generic.x = 0;
+	s_hg_aimassist_box.generic.y = (y += 10);
+	s_hg_aimassist_box.generic.name = "gamepad aim assist";
+	s_hg_aimassist_box.generic.callback = HudGameplayCallback;
+	s_hg_aimassist_box.itemnames = yes_no_names;
+	s_hg_aimassist_box.curvalue = (Cvar_VariableValue("cl_aimassist") != 0);
+
+	s_hg_predictfire_box.generic.type = MTYPE_SPINCONTROL;
+	s_hg_predictfire_box.generic.x = 0;
+	s_hg_predictfire_box.generic.y = (y += 10);
+	s_hg_predictfire_box.generic.name = "predict weapon fire";
+	s_hg_predictfire_box.generic.callback = HudGameplayCallback;
+	s_hg_predictfire_box.itemnames = yes_no_names;
+	s_hg_predictfire_box.curvalue = (Cvar_VariableValue("cl_predict_fire") != 0);
+
+	s_hg_predictgun_box.generic.type = MTYPE_SPINCONTROL;
+	s_hg_predictgun_box.generic.x = 0;
+	s_hg_predictgun_box.generic.y = (y += 10);
+	s_hg_predictgun_box.generic.name = "predict gun animation";
+	s_hg_predictgun_box.generic.callback = HudGameplayCallback;
+	s_hg_predictgun_box.itemnames = yes_no_names;
+	s_hg_predictgun_box.curvalue = (Cvar_VariableValue("cl_predict_gun") != 0);
+
+	s_hg_gamebirdhud_box.generic.type = MTYPE_SPINCONTROL;
+	s_hg_gamebirdhud_box.generic.x = 0;
+	s_hg_gamebirdhud_box.generic.y = (y += 10);
+	s_hg_gamebirdhud_box.generic.name = "compact HUD";
+	s_hg_gamebirdhud_box.generic.callback = HudGameplayCallback;
+	s_hg_gamebirdhud_box.itemnames = yes_no_names;
+	s_hg_gamebirdhud_box.curvalue = (Cvar_VariableValue("scr_gamebird_hud") != 0);
+
+	s_hg_showfps_box.generic.type = MTYPE_SPINCONTROL;
+	s_hg_showfps_box.generic.x = 0;
+	s_hg_showfps_box.generic.y = (y += 10);
+	s_hg_showfps_box.generic.name = "show FPS";
+	s_hg_showfps_box.generic.callback = HudGameplayCallback;
+	s_hg_showfps_box.itemnames = fps_names;
+	s_hg_showfps_box.curvalue = ClampCvar(0, 3, Cvar_VariableValue("cl_showfps"));
+
+	s_hg_showspeed_box.generic.type = MTYPE_SPINCONTROL;
+	s_hg_showspeed_box.generic.x = 0;
+	s_hg_showspeed_box.generic.y = (y += 10);
+	s_hg_showspeed_box.generic.name = "show speed";
+	s_hg_showspeed_box.generic.callback = HudGameplayCallback;
+	s_hg_showspeed_box.itemnames = speed_names;
+	s_hg_showspeed_box.curvalue = ClampCvar(0, 2, Cvar_VariableValue("cl_showspeed"));
+
+	Menu_AddItem(&s_hudgameplay_menu, &s_hudgameplay_title);
+	Menu_AddItem(&s_hudgameplay_menu, &s_hg_hitmarker_box);
+	Menu_AddItem(&s_hudgameplay_menu, &s_hg_damagedir_box);
+	Menu_AddItem(&s_hudgameplay_menu, &s_hg_lowcues_box);
+	Menu_AddItem(&s_hudgameplay_menu, &s_hg_aimassist_box);
+	Menu_AddItem(&s_hudgameplay_menu, &s_hg_predictfire_box);
+	Menu_AddItem(&s_hudgameplay_menu, &s_hg_predictgun_box);
+	Menu_AddItem(&s_hudgameplay_menu, &s_hg_gamebirdhud_box);
+	Menu_AddItem(&s_hudgameplay_menu, &s_hg_showfps_box);
+	Menu_AddItem(&s_hudgameplay_menu, &s_hg_showspeed_box);
+	Menu_Center(&s_hudgameplay_menu);
+	if (s_hudgameplay_menu.cursor == 0)
+	{
+		s_hudgameplay_menu.cursor = 1;
+	}
+}
+
+static void
+HudGameplay_MenuDraw(void)
+{
+	s_hudgameplay_menu.title = "HUD & GAMEPLAY";
+	Menu_Draw(&s_hudgameplay_menu);
+}
+
+static const char *
+HudGameplay_MenuKey(int key)
+{
+	return Default_MenuKey(&s_hudgameplay_menu, key);
+}
+
+static void
+HudGameplayFunc(void *unused)
+{
+	HudGameplay_MenuInit();
+	s_hudgameplay_menu.draw = HudGameplay_MenuDraw;
+	s_hudgameplay_menu.key = HudGameplay_MenuKey;
+	M_PushMenu(&s_hudgameplay_menu);
 }
 
 static void
@@ -3034,6 +3191,12 @@ Options_MenuInit(void)
 		s_options_customize_joy_action.generic.callback = CustomizeJoyFunc;
 	}
 
+	s_options_hudgameplay_action.generic.type = MTYPE_ACTION;
+	s_options_hudgameplay_action.generic.x = 0;
+	s_options_hudgameplay_action.generic.y = (y += 10);
+	s_options_hudgameplay_action.generic.name = "HUD & gameplay";
+	s_options_hudgameplay_action.generic.callback = HudGameplayFunc;
+
 	s_options_customize_options_action.generic.type = MTYPE_ACTION;
 	s_options_customize_options_action.generic.x = 0;
 	s_options_customize_options_action.generic.y = (y += 10);
@@ -3076,6 +3239,7 @@ Options_MenuInit(void)
 	{
 		Menu_AddItem(&s_options_menu, (void *)&s_options_customize_joy_action);
 	}
+	Menu_AddItem(&s_options_menu, (void *)&s_options_hudgameplay_action);
 	Menu_AddItem(&s_options_menu, (void *)&s_options_customize_options_action);
 	Menu_AddItem(&s_options_menu, (void *)&s_options_defaults_action);
 	Menu_AddItem(&s_options_menu, (void *)&s_options_console_action);
@@ -4844,8 +5008,10 @@ static menulist_s s_startmap_list;
 static menulist_s s_rules_box;
 static menulist_s s_startserver_team_box;
 static menulist_s s_coop_difficulty_box;
+static menulist_s s_coop_friendlyfire_box;
 static menulist_s s_bot_difficulty_box;
 static const char *coop_difficulties[] = {"Easy", "Medium", "Hard", "Hard+", NULL};
+static const char *coop_yes_no_names[] = {"no", "yes", NULL};
 static const char *bot_difficulties[] = {"Easy", "Normal", "Hard", "Brutal", NULL};
 static const char *team_names[] = {"Auto", "Green", "Red", NULL};
 enum { MATCH_DEATHMATCH, MATCH_TEAM_DEATHMATCH, MATCH_COOP };
@@ -4951,6 +5117,7 @@ RulesChangeFunc(void *self)
 	if (coop)
 	{
 		StartServer_AddRow(&s_coop_difficulty_box.generic);
+		StartServer_AddRow(&s_coop_friendlyfire_box.generic);
 	}
 	else
 	{
@@ -5019,7 +5186,32 @@ StartServer_ExecuteConfig(const ss_match_config_t *config, qboolean activate_spl
 	if (M_IsGame(BASEDIRNAME))
 	{
 		int flags = Cvar_VariableValue("dmflags");
-		Cvar_SetValue("dmflags", flags & ~(DF_SKINTEAMS | DF_MODELTEAMS));
+		flags &= ~(DF_SKINTEAMS | DF_MODELTEAMS);
+		if (config->coop)
+		{
+			if (config->friendly_fire)
+			{
+				flags &= ~DF_NO_FRIENDLY_FIRE;
+			}
+			else
+			{
+				flags |= DF_NO_FRIENDLY_FIRE;
+			}
+		}
+		Cvar_SetValue("dmflags", flags);
+	}
+	else if (config->coop)
+	{
+		int flags = Cvar_VariableValue("dmflags");
+		if (config->friendly_fire)
+		{
+			flags &= ~DF_NO_FRIENDLY_FIRE;
+		}
+		else
+		{
+			flags |= DF_NO_FRIENDLY_FIRE;
+		}
+		Cvar_SetValue("dmflags", flags);
 	}
 	if (config->team_deathmatch && !activate_split_session)
 	{
@@ -5077,6 +5269,7 @@ StartServer_Launch(int save_index)
 	config.coop = StartServer_IsCoop();
 	config.deathmatch = !config.coop;
 	config.team_deathmatch = M_IsGame(BASEDIRNAME) && s_rules_box.curvalue == MATCH_TEAM_DEATHMATCH;
+	config.friendly_fire = (s_coop_friendlyfire_box.curvalue != 0);
 	config.host_team = s_startserver_team_box.curvalue;
 	config.difficulty = s_coop_difficulty_box.curvalue;
 	config.maxclients = strtod(s_maxclients_field.buffer, NULL);
@@ -5508,6 +5701,11 @@ StartServer_MenuInit(void)
 	s_coop_difficulty_box.generic.name = "difficulty";
 	s_coop_difficulty_box.itemnames = coop_difficulties;
 	s_coop_difficulty_box.curvalue = Q_clamp((int)Cvar_Get("skill", "1", CVAR_LATCH)->value, 0, 3);
+
+	s_coop_friendlyfire_box.generic.type = MTYPE_SPINCONTROL;
+	s_coop_friendlyfire_box.generic.name = "friendly fire";
+	s_coop_friendlyfire_box.itemnames = coop_yes_no_names;
+	s_coop_friendlyfire_box.curvalue = ((int)Cvar_VariableValue("dmflags") & DF_NO_FRIENDLY_FIRE) == 0;
 
 	s_startmap_list.generic.type = MTYPE_SPINCONTROL;
 	s_startmap_list.generic.name = "level";

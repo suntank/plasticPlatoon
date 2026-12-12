@@ -244,32 +244,53 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 {
 	pixel_t	*dest;
 	byte	*source;
-	int		height;
-	int		skip;
+	int		height, width;
+	int		skip_y = 0, skip_x = 0;
 	int		pic_height, pic_width;
 	byte	*pic_pixels;
 
-	if ((x < 0) ||
-		(x + w > vid_buffer_width) ||
-		(y + h > vid_buffer_height))
+	if (!pic || w <= 0 || h <= 0)
 	{
-		Com_Printf("%s: bad coordinates %dx%d[%dx%d]",
-			__func__, x, y, w, h);
 		return;
 	}
 
-	VID_DamageBuffer(x, y);
-	VID_DamageBuffer(x + w, y + h);
+	if (x >= vid_buffer_width || y >= vid_buffer_height ||
+		x + w <= 0 || y + h <= 0)
+	{
+		return;
+	}
+
+	width = w;
+	if (x < 0)
+	{
+		skip_x = -x;
+		width += x;
+		x = 0;
+	}
+	if (x + width > vid_buffer_width)
+	{
+		width = vid_buffer_width - x;
+	}
 
 	height = h;
 	if (y < 0)
 	{
-		skip = -y;
+		skip_y = -y;
 		height += y;
 		y = 0;
 	}
-	else
-		skip = 0;
+	if (y + height > vid_buffer_height)
+	{
+		height = vid_buffer_height - y;
+	}
+
+	if (width <= 0 || height <= 0)
+	{
+		return;
+	}
+
+	VID_DamageBuffer(x, y);
+	VID_DamageBuffer(x + width, y + height);
 
 	dest = vid_buffer + y * vid_buffer_width + x;
 
@@ -281,10 +302,10 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 	{
 		for (int v = 0; v < height; v++, dest += vid_buffer_width)
 		{
-			source = pic_pixels + (skip + v) * pic_height / h * pic_width;
-			for (int u = 0; u < w; u++)
+			source = pic_pixels + (skip_y + v) * pic_height / h * pic_width;
+			for (int u = 0; u < width; u++)
 			{
-				byte pixel = source[u * pic_width / w];
+				byte pixel = source[(skip_x + u) * pic_width / w];
 
 				if (Draw_UIPixelVisible(x + u, y + v) &&
 					(!pic->transparent || pixel != TRANSPARENT_COLOR))
@@ -302,8 +323,8 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 
 			for (v=0 ; v<height ; v++, dest += vid_buffer_width)
 			{
-				int sv = (skip + v) * pic_height / h;
-				memcpy (dest, pic_pixels + sv*pic_width, w);
+				int sv = (skip_y + v) * pic_height / h;
+				memcpy (dest, pic_pixels + sv*pic_width + skip_x, width);
 			}
 		}
 		else
@@ -315,12 +336,13 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 
 			for (v=0 ; v<height ; v++, dest += vid_buffer_width)
 			{
-				int f, fstep, u;
-				int sv = (skip + v) * pic_height/h;
+				unsigned int f, fstep;
+				int u;
+				int sv = (skip_y + v) * pic_height/h;
 				source = pic_pixels + sv*pic_width;
-				f = 0;
-				fstep = (pic_width << SHIFT16XYZ) / w;
-				for (u=0 ; u<w ; u++)
+				fstep = (unsigned int)((pic_width << SHIFT16XYZ) / w);
+				f = (unsigned int)skip_x * fstep;
+				for (u=0 ; u<width ; u++)
 				{
 					dest[u] = source[f>>16];
 					f += fstep;
@@ -336,7 +358,7 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 					{
 						// go to next line
 						dest += vid_buffer_width;
-						memcpy (dest, dest_orig, w);
+						memcpy (dest, dest_orig, width);
 					}
 					// skip updated lines
 					v += (picupscale - 1);
@@ -346,17 +368,16 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 	}
 	else
 	{
-		source = pic_pixels;
-
 		if (h == pic_height && w == pic_width)
 		{
 			int v;
 
-			for (v = 0; v < pic_height; v++)
+			source = pic_pixels + skip_y * pic_width + skip_x;
+			for (v = 0; v < height; v++)
 			{
 				int u;
 
-				for (u = 0; u < pic_width; u++)
+				for (u = 0; u < width; u++)
 				{
 					if (source[u] != TRANSPARENT_COLOR)
 						dest[u] = source[u];
@@ -371,12 +392,13 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 
 			for (v=0 ; v<height ; v++, dest += vid_buffer_width)
 			{
-				int f, fstep, u;
-				int sv = (skip + v) * pic_height/h;
+				unsigned int f, fstep;
+				int u;
+				int sv = (skip_y + v) * pic_height/h;
 				source = pic_pixels + sv*pic_width;
-				f = 0;
-				fstep = (pic_width << SHIFT16XYZ) / w;
-				for (u=0 ; u<w ; u++)
+				fstep = (unsigned int)((pic_width << SHIFT16XYZ) / w);
+				f = (unsigned int)skip_x * fstep;
+				for (u=0 ; u<width ; u++)
 				{
 					if (source[f>>16] != TRANSPARENT_COLOR)
 					{

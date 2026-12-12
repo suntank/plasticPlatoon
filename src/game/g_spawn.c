@@ -820,32 +820,37 @@ SpawnEntities(const char *mapname, char *entities, const char *spawnpoint)
 /* =================================================================== */
 
 static char *single_statusbar =
-	"yb	-24 "
-
 /* health */
+	"yb	-24 "
 	"xv	0 "
 	"hnum "
+	"yb	-32 "
 	"xv	50 "
 	"pic 0 "
 
 /* ammo */
 	"if 2 "
+	"	yb	-24 "
 	"	xv	100 "
 	"	anum "
+	"	yb	-32 "
 	"	xv	150 "
 	"	pic 2 "
 	"endif "
 
 /* armor */
 	"if 4 "
+	"	yb	-24 "
 	"	xv	200 "
 	"	rnum "
+	"	yb	-32 "
 	"	xv	250 "
 	"	pic 4 "
 	"endif "
 
 /* selected item */
 	"if 6 "
+	"	yb	-32 "
 	"	xv	296 "
 	"	pic 6 "
 	"endif "
@@ -878,32 +883,37 @@ static char *single_statusbar =
 ;
 
 static char *dm_statusbar =
-	"yb	-24 "
-
 /* health */
+	"yb	-24 "
 	"xv	0 "
 	"hnum "
+	"yb	-32 "
 	"xv	50 "
 	"pic 0 "
 
 /* ammo */
 	"if 2 "
+	"	yb	-24 "
 	"	xv	100 "
 	"	anum "
+	"	yb	-32 "
 	"	xv	150 "
 	"	pic 2 "
 	"endif "
 
 /* armor */
 	"if 4 "
+	"	yb	-24 "
 	"	xv	200 "
 	"	rnum "
+	"	yb	-32 "
 	"	xv	250 "
 	"	pic 4 "
 	"endif "
 
 /* selected item */
 	"if 6 "
+	"	yb	-32 "
 	"	xv	296 "
 	"	pic 6 "
 	"endif "

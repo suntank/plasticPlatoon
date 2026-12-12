@@ -62,8 +62,12 @@ void Com_Printf(const char *fmt, ...) {}
 void Com_Error(int code, const char *fmt, ...) { abort(); }
 void Z_Free(void *ptr) { ++freed_entities; free(ptr); }
 int Key_GetEventGamepadIndex(void) { return event_gamepad; }
+qboolean Key_UsingGamepad(void) { return false; }
 const char *Key_QuartermasterCommand(int key, qboolean gamepad) { return NULL; }
 void SCR_QuartermasterInput(int slot, const player_state_t *ps, usercmd_t *cmd) {}
+void SCR_DrawViewportLayout(char *layout, const frame_t *frame, int playernum, int left, int top, int width, int height) { (void)layout; (void)frame; (void)playernum; (void)left; (void)top; (void)width; (void)height; }
+void SCR_DrawCenterStringInRect(const char *str, int left, int top, int width, int height, float scale) { (void)str; (void)left; (void)top; (void)width; (void)height; (void)scale; }
+void SCR_CheckDrawPrimaryCenterStringInRect(int left, int top, int width, int height, float scale) { (void)left; (void)top; (void)width; (void)height; (void)scale; }
 int CL_UserCommandMsec(void) { return 16; }
 void CL_LadderAimInput(pp_ladder_aim_input_t *in, unsigned short pm_flags, int pm_time, const pmove_state_t *frame, float seconds, float fov_x, float fov_y, qboolean ads) { memset(in, 0, sizeof(*in)); }
 qboolean NET_CompareAdr(netadr_t a, netadr_t b) { return false; }
@@ -703,6 +707,47 @@ static void test_viewmodel_recoil_requires_shot(void)
 	}
 }
 
+static void test_slot_zero_inventory_open(void)
+{
+	begin(2, 10, 20, -1, -1);
+	ss_state.session_active = true;
+	SS_GetSlot(0)->state = SS_SLOT_ACTIVE;
+	memset(&cl.frame, 0, sizeof(cl.frame));
+	assert(!SS_IsSlotInventoryOpen(0));
+	cl.frame.valid = true;
+	cl.frame.playerstate.stats[STAT_LAYOUTS] = 2;
+	assert(SS_IsSlotInventoryOpen(0));
+	SS_ResetState();
+}
+
+static void test_notify_centerprint_and_dropout(void)
+{
+	begin(2, 10, 20, -1, -1);
+	ss_local_player_t *guest = SS_GetSlot(1);
+	ss_state.session_active = true;
+	guest->state = SS_SLOT_ACTIVE;
+	guest->connection_state = ca_active;
+
+	cls.realtime = 1000;
+	SS_PushSlotNotify(guest, "one\ntwo\nthree\nfour\nfive\n", true);
+	assert(guest->notify_count == SS_NOTIFY_LINES);
+	assert(!strcmp(guest->notify[0].text, "two"));
+	assert(!strcmp(guest->notify[SS_NOTIFY_LINES - 1].text, "five"));
+	assert(guest->notify[0].highlight);
+
+	assert(SS_SessionActionCount(guest) == SS_SESSION_ACTION_SAVE);
+	assert(!strcmp(SS_SessionActionLabel(guest, SS_SESSION_ACTION_EXIT), "Drop Out"));
+
+	sent_command[0] = '\0';
+	SS_DropSlot(guest);
+	assert(!strcmp(sent_command, "disconnect"));
+	assert(guest->state == SS_SLOT_DROPPED);
+	assert(guest->connection_state == ca_disconnected);
+	assert(guest->notify_count == 0);
+	assert(guest->centertime_off == 0.0f);
+	SS_ResetState();
+}
+
 int main(void)
 {
 	test_two_gamepads();
@@ -719,6 +764,8 @@ int main(void)
 	test_secondary_ads_level_and_mouse();
 	test_guest_camera_waits_for_new_level();
 	test_viewmodel_recoil_requires_shot();
+	test_slot_zero_inventory_open();
+	test_notify_centerprint_and_dropout();
 	puts("split-screen state: assignment, readiness, hotplug, bindings, motion, recoil and player isolation passed");
 	return 0;
 }

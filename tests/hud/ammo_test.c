@@ -4,6 +4,7 @@
 
 static cvar_t zero;
 static int last_byte, last_tip;
+static char last_layout[1400];
 static int image_index(char *name)
 {
     assert(name && name[0]);
@@ -13,7 +14,13 @@ static int image_index(char *name)
 }
 static int sound_index(char *name) { assert(name && name[0]); return 1; }
 static void write_byte(int value) { last_byte = value; }
-static void write_string(char *value) { (void)value; }
+static void write_string(char *value)
+{
+    if (value)
+    {
+        Q_strlcpy(last_layout, value, sizeof(last_layout));
+    }
+}
 static void unicast(edict_t *ent, qboolean reliable) { (void)ent; (void)reliable; }
 static void config_string(int index, char *value) { (void)index; (void)value; }
 static void record_tip(edict_t *ent, qboolean reliable) { last_tip = last_byte; }
@@ -84,6 +91,32 @@ static void test_mine_resupply(edict_t *player)
     client->weapon_state.selected_throwable = AMMO_THROWABLE_MINE;
     G_SetStats(player);
     assert(client->ps.stats[STAT_GRENADES] == 6 && client->ps.stats[STAT_GRENADE_ICON] == 3);
+
+    /* Switch QM to Resupply with all weapons owned (12 rows) and ensure layout fits <1024 B. */
+    for (int i = 0; i < MAX_ITEMS; i++)
+    {
+        if (itemlist[i].flags & IT_WEAPON)
+        {
+            client->pers.inventory[i] = 1;
+        }
+    }
+    {
+        edict_t shop_edicts[2] = {0};
+        edict_t *old_edicts = g_edicts;
+        int old_max = game.maxclients;
+
+        shop_edicts[1] = *player;
+        g_edicts = shop_edicts;
+        game.maxclients = 1;
+        QM_Shortcut(&shop_edicts[1], "2");
+        QM_Frame();
+        g_edicts = old_edicts;
+        game.maxclients = old_max;
+    }
+    assert(strlen(last_layout) > 0 && strlen(last_layout) < 1024);
+    assert(strstr(last_layout, "Mortar") != NULL);
+    assert(strstr(last_layout, "qmsupply") != NULL);
+
     puts("Mine resupply, shared Demolition Pouch upgrade, inventory cap and selected-item HUD passed");
 }
 

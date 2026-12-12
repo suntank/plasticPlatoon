@@ -246,7 +246,7 @@ SplitProfile_RowValue(const ss_local_player_t *slot, int row)
 		case SPLIT_PROFILE_NAME: return slot->profile.name;
 		case SPLIT_PROFILE_INVERT: return split_pitch_names[slot->profile.invert_y];
 		case SPLIT_PROFILE_SPEED: return split_speed_names[slot->profile.look_speed];
-		case SPLIT_PROFILE_COLOR: return slot->skin;
+		case SPLIT_PROFILE_COLOR: return slot->team != PP_TEAM_AUTO ? "Team locked" : slot->skin;
 		case SPLIT_PROFILE_PRESET:
 		{
 			int preset = slot->profile_menu.preset;
@@ -526,8 +526,12 @@ M_SplitProfile_Key(ss_local_player_t *slot, int device, int key, int menu_key)
 	}
 	if (menu_key == K_UPARROW || menu_key == K_DOWNARROW)
 	{
-		menu->row = (menu->row + SPLIT_PROFILE_ROWS +
-			(menu_key == K_UPARROW ? -1 : 1)) % SPLIT_PROFILE_ROWS;
+		int step = (menu_key == K_UPARROW ? -1 : 1);
+		menu->row = (menu->row + SPLIT_PROFILE_ROWS + step) % SPLIT_PROFILE_ROWS;
+		if (slot->team != PP_TEAM_AUTO && menu->row == SPLIT_PROFILE_COLOR)
+		{
+			menu->row = (menu->row + SPLIT_PROFILE_ROWS + step) % SPLIT_PROFILE_ROWS;
+		}
 		menu->overwrite = false;
 		return menu_move_sound;
 	}
@@ -565,6 +569,11 @@ M_SplitProfile_Key(ss_local_player_t *slot, int device, int key, int menu_key)
 			}
 			break;
 		case SPLIT_PROFILE_COLOR:
+			if (slot->team != PP_TEAM_AUTO)
+			{
+				SplitProfile_Notice(slot, "Team locked");
+				break;
+			}
 			SplitProfile_SelectColor(slot, NULL, direction);
 			SS_ApplyProfileUserinfo(slot);
 			break;

@@ -618,9 +618,13 @@ Con_DrawNotify(void)
 
 		s = chat_buffer;
 
-		if (chat_bufferlen > (viddef.width >> 3) - (skip + 1))
 		{
-			s += chat_bufferlen - ((viddef.width >> 3) - (skip + 1));
+			int max_cols = Q_max(1, (int)(viddef.width / (8 * scale)) - (skip + 1));
+
+			if (chat_bufferlen > max_cols)
+			{
+				s += chat_bufferlen - max_cols;
+			}
 		}
 
 		x = 0;

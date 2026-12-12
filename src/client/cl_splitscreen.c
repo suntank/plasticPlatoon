@@ -60,6 +60,7 @@ static void SS_FreeSlotEntities(ss_local_player_t *slot);
 static void SS_TriggerSlotViewmodelKick(ss_local_player_t *slot,
 	const pp_recoil_config_t *recoil_cfg, qboolean ads_active, float current_time);
 static void SS_ClearSlotDeviceInput(ss_local_player_t *slot);
+static void SS_ClearSlotSnapshot(ss_local_player_t *slot);
 
 /* How far a slot's scope picture is up (the sniper's), 0 otherwise. */
 static float
@@ -352,9 +353,39 @@ SS_SessionActionCount(const ss_local_player_t *slot)
 {
 	if (slot->local_index > 0)
 	{
-		return SS_SESSION_ACTION_EXIT;
+		return SS_SESSION_ACTION_SAVE;
 	}
 	return Cvar_VariableValue("coop") ? SS_SESSION_ACTION_COUNT : SS_SESSION_ACTION_SAVE;
+}
+
+static const char *
+SS_SessionActionLabel(const ss_local_player_t *slot, int action)
+{
+	if (action == SS_SESSION_ACTION_EXIT && slot && slot->local_index > 0)
+	{
+		return "Drop Out";
+	}
+	return ss_session_actions[action];
+}
+
+static void
+SS_DropSlot(ss_local_player_t *slot)
+{
+	if (!slot || slot->local_index <= 0 || !slot->active || slot->state == SS_SLOT_DROPPED)
+	{
+		return;
+	}
+
+	if (slot->connection_state >= ca_connected)
+	{
+		SS_SendSlotStringCmdNow(slot, "disconnect");
+	}
+
+	SS_CloseSlotMenu(slot);
+	SS_ClearSlotDeviceInput(slot);
+	SS_ClearSlotSnapshot(slot);
+	slot->connection_state = ca_disconnected;
+	slot->state = SS_SLOT_DROPPED;
 }
 
 static void
@@ -1308,6 +1339,10 @@ SS_ClearSlotSnapshot(ss_local_player_t *slot)
 	slot->snapshot_valid = false;
 	slot->gb_crouched = false;
 	memset(&slot->gb_autolevel, 0, sizeof(slot->gb_autolevel));
+	memset(&slot->ladder_aim, 0, sizeof(slot->ladder_aim));
+	memset(&slot->scope, 0, sizeof(slot->scope));
+	slot->scope_fov = 0.0f;
+	slot->plain_fov = 0.0f;
 	slot->servercount = 0;
 	slot->playernum = -1;
 	slot->parse_entities_num = 0;
@@ -1316,6 +1351,10 @@ SS_ClearSlotSnapshot(ss_local_player_t *slot)
 	memset(slot->frames, 0, sizeof(slot->frames));
 	memset(slot->parse_entities, 0, sizeof(slot->parse_entities));
 	memset(&slot->cmd, 0, sizeof(slot->cmd));
+	slot->centerstring[0] = '\0';
+	slot->centertime_off = 0.0f;
+	memset(slot->notify, 0, sizeof(slot->notify));
+	slot->notify_count = 0;
 	memset(slot->cmds, 0, sizeof(slot->cmds));
 	memset(&slot->prediction, 0, sizeof(slot->prediction));
 	memset(slot->inventory, 0, sizeof(slot->inventory));
@@ -1641,6 +1680,54 @@ SS_ParseFrame(ss_local_player_t *slot, sizebuf_t *msg)
 }
 
 static void
+SS_PushSlotNotify(ss_local_player_t *slot, const char *text, qboolean highlight)
+{
+	const char *p = text;
+
+	if (!slot || !text || !text[0])
+	{
+		return;
+	}
+
+	while (*p)
+	{
+		char line[sizeof(slot->notify[0].text)];
+		size_t len = 0;
+
+		while (*p == '\r' || *p == '\n')
+		{
+			p++;
+		}
+		if (!*p)
+		{
+			break;
+		}
+		while (*p && *p != '\r' && *p != '\n')
+		{
+			if (len + 1 < sizeof(line))
+			{
+				line[len++] = *p;
+			}
+			p++;
+		}
+		line[len] = '\0';
+
+		if (slot->notify_count >= SS_NOTIFY_LINES)
+		{
+			memmove(&slot->notify[0], &slot->notify[1],
+				(SS_NOTIFY_LINES - 1) * sizeof(slot->notify[0]));
+			slot->notify_count = SS_NOTIFY_LINES - 1;
+		}
+
+		Q_strlcpy(slot->notify[slot->notify_count].text, line,
+			sizeof(slot->notify[slot->notify_count].text));
+		slot->notify[slot->notify_count].time = cls.realtime;
+		slot->notify[slot->notify_count].highlight = highlight;
+		slot->notify_count++;
+	}
+}
+
+static void
 SS_ParseServerMessage(ss_local_player_t *slot, sizebuf_t *msg)
 {
 	int cmd;
@@ -1683,13 +1770,21 @@ SS_ParseServerMessage(ss_local_player_t *slot, sizebuf_t *msg)
 				return;
 
 			case svc_print:
-				(void)MSG_ReadByte(msg);
-				(void)MSG_ReadString(msg);
+			{
+				int level = MSG_ReadByte(msg);
+				const char *str = MSG_ReadString(msg);
+				SS_PushSlotNotify(slot, str, level >= PRINT_HIGH);
 				break;
+			}
 
 			case svc_centerprint:
-				(void)MSG_ReadString(msg);
+			{
+				const char *str = MSG_ReadString(msg);
+				float dur = Cvar_VariableValue("scr_centertime");
+				Q_strlcpy(slot->centerstring, str, sizeof(slot->centerstring));
+				slot->centertime_off = dur > 0.0f ? dur : 2.5f;
 				break;
+			}
 
 			case svc_stufftext:
 				SS_HandleStuffText(slot, MSG_ReadString(msg));
@@ -1995,9 +2090,9 @@ static qboolean
 SS_IsSlotInventoryOpen(int slot_index)
 {
 	const ss_local_player_t *slot = SS_GetSlot(slot_index);
+	const frame_t *frame = SS_GetViewFrame(slot);
 
-	return slot && slot->snapshot_valid &&
-		(slot->frame.playerstate.stats[STAT_LAYOUTS] & 2) != 0;
+	return frame && (frame->playerstate.stats[STAT_LAYOUTS] & 2) != 0;
 }
 
 static float
@@ -2033,6 +2128,8 @@ SS_GetViewportScale(const ss_viewport_t *viewport, float base_scale)
 
 	return base_scale;
 }
+
+static qboolean SS_IsSlotADSActive(int slot_index, const player_state_t *ps);
 
 static void
 SS_DrawViewportCrosshair(const ss_viewport_t *viewport, const ss_local_player_t *slot,
@@ -2091,7 +2188,9 @@ SS_DrawViewportCrosshair(const ss_viewport_t *viewport, const ss_local_player_t 
 	else
 	{
 		PP_AimAssistReticle(ps, view.viewangles, view.width, view.height, view.fov_x, view.fov_y,
-			!CL_IsKnifeEquipped(ps) && Cvar_VariableValue("cl_aimassist") > 0,
+			(slot->local_index == 0 ? Key_UsingGamepad() : slot->device_index >= 2) &&
+				!CL_IsKnifeEquipped(ps) && !SS_IsSlotADSActive(slot->local_index, ps) &&
+				Cvar_VariableValue("cl_aimassist") > 0,
 			&assist_x, &assist_y);
 	}
 	Draw_PicScaled(viewport->x + (viewport->w - crosshair_width * scale) / 2 + (int)assist_x,
@@ -2118,6 +2217,8 @@ static void
 SS_DrawViewportInventory(int slot_index, const ss_viewport_t *viewport, float scale)
 {
 	const ss_local_player_t *slot = SS_GetSlot(slot_index);
+	const frame_t *frame = SS_GetViewFrame(slot);
+	const int *inv = (slot_index == 0) ? cl.inventory : (slot ? slot->inventory : NULL);
 	int index[MAX_ITEMS];
 	int count = 0;
 	int selected_num = 0;
@@ -2128,17 +2229,17 @@ SS_DrawViewportInventory(int slot_index, const ss_viewport_t *viewport, float sc
 	int y;
 	int display_items = 7;
 
-	if (!viewport || scale <= 0.0f)
+	if (!viewport || scale <= 0.0f || !inv)
 	{
 		return;
 	}
 
-	if (!slot || !slot->snapshot_valid || !SS_IsSlotInventoryOpen(slot_index))
+	if (!frame || !SS_IsSlotInventoryOpen(slot_index))
 	{
 		return;
 	}
 
-	selected_item = slot->frame.playerstate.stats[STAT_SELECTED_ITEM];
+	selected_item = frame->playerstate.stats[STAT_SELECTED_ITEM];
 
 	for (i = 0; i < MAX_ITEMS; ++i)
 	{
@@ -2147,7 +2248,7 @@ SS_DrawViewportInventory(int slot_index, const ss_viewport_t *viewport, float sc
 			selected_num = count;
 		}
 
-		if (slot->inventory[i] > 0)
+		if (inv[i] > 0)
 		{
 			index[count++] = i;
 		}
@@ -2176,7 +2277,7 @@ SS_DrawViewportInventory(int slot_index, const ss_viewport_t *viewport, float sc
 	}
 
 	x = viewport->x + (int)(16 * scale);
-	y = viewport->y + (int)(36 * scale);
+	y = viewport->y + (int)(52 * scale);
 
 	Draw_Fill(viewport->x + (int)(12 * scale), viewport->y + (int)(20 * scale),
 		viewport->w - (int)(24 * scale), viewport->h - (int)(40 * scale), 8);
@@ -2194,7 +2295,7 @@ SS_DrawViewportInventory(int slot_index, const ss_viewport_t *viewport, float sc
 		const char *item_name = cl.configstrings[CS_ITEMS + item];
 
 		Com_sprintf(line, sizeof(line), "%3d  %5d  %s",
-			i + 1, slot->inventory[item],
+			i + 1, inv[item],
 			item_name[0] ? item_name : "unknown");
 		SS_DrawString(x, y + (int)((i - top) * 10 * scale), line, selected, scale);
 	}
@@ -2266,7 +2367,7 @@ SS_IsSlotADSActive(int slot_index, const player_state_t *ps)
 		return true;
 	}
 
-	overlay_pic = CL_PlayerADSPic(CL_ColorClientinfo(slot ? slot->playernum : cl.playernum),
+	overlay_pic = CL_PlayerADSPic(CL_ColorClientinfo(slot_index == 0 ? cl.playernum : slot->playernum),
 		SS_GetADSOverlayPicName(ps));
 	return overlay_pic && Draw_FindPic(overlay_pic) != NULL;
 }
@@ -2421,7 +2522,7 @@ SS_DrawViewportADSOverlay(int slot_index, const ss_viewport_t *viewport,
 		return !CL_KeepsADSCrosshair(ps);
 	}
 
-	overlay_pic = CL_PlayerADSPic(CL_ColorClientinfo(slot ? slot->playernum : cl.playernum),
+	overlay_pic = CL_PlayerADSPic(CL_ColorClientinfo(slot_index == 0 ? cl.playernum : slot->playernum),
 		SS_GetADSOverlayPicName(ps));
 
 	if (!overlay_pic)
@@ -3665,6 +3766,54 @@ SS_DrawViewportHUD(int slot_index)
 		SS_DrawViewportInventory(slot_index, viewport, scale);
 	}
 
+	if (ps->stats[STAT_LAYOUTS] & 1)
+	{
+		SCR_DrawViewportLayout(slot_index == 0 ? cl.layout : slot->layout,
+			frame, slot_index == 0 ? cl.playernum : slot->playernum,
+			viewport->x, viewport->y, viewport->w, viewport->h);
+	}
+
+	if (slot_index > 0 && slot->notify_count > 0)
+	{
+		float notify_sec = Cvar_VariableValue("con_notifytime");
+		int notify_ms = (int)((notify_sec > 0.0f ? notify_sec : 3.0f) * 1000.0f);
+		float notify_scale = Q_max(0.75f, Q_min(scale, viewport->w / 320.0f));
+		int line_step = (int)(10 * notify_scale);
+		int max_cols = Q_max(8, (int)((viewport->w - 16) / (8.0f * notify_scale)));
+		int ny = viewport->y + margin + (int)(14 * name_scale);
+
+		for (int n = 0; n < slot->notify_count; n++)
+		{
+			if (cls.realtime - slot->notify[n].time <= notify_ms)
+			{
+				char clipped[128];
+				Q_strlcpy(clipped, slot->notify[n].text,
+					Q_min((int)sizeof(clipped), max_cols + 1));
+				SS_DrawCenteredStringInRect(viewport, ny, clipped,
+					slot->notify[n].highlight, notify_scale);
+				ny += line_step;
+			}
+		}
+	}
+
+	if (!slot->menu_open)
+	{
+		if (slot_index == 0)
+		{
+			SCR_CheckDrawPrimaryCenterStringInRect(viewport->x, viewport->y,
+				viewport->w, viewport->h, scale);
+		}
+		else if (slot->centertime_off > 0.0f)
+		{
+			slot->centertime_off -= cls.rframetime;
+			if (slot->centertime_off > 0.0f)
+			{
+				SCR_DrawCenterStringInRect(slot->centerstring, viewport->x, viewport->y,
+					viewport->w, viewport->h, scale);
+			}
+		}
+	}
+
 	SCR_DrawRescueHUD(ps, slot_index, viewport->x, viewport->y, viewport->w, viewport->h, scale);
 	SCR_DrawVehicleHint(ps, slot_index, viewport->x, viewport->y, viewport->w, viewport->h, scale);
 	SCR_DrawTankHeatHUD(ps, viewport->x, viewport->y, viewport->w, viewport->h, scale);
@@ -4169,6 +4318,32 @@ SS_JoinLobbyDevice(int device_index)
 }
 
 qboolean
+SS_LeaveLobbySlot(int slot_index)
+{
+	ss_local_player_t *slot = SS_GetSlot(slot_index);
+	int count = 1;
+
+	if (!ss_state.lobby_active || slot_index <= 0 || !slot || !slot->active)
+	{
+		return false;
+	}
+
+	slot->active = false;
+	slot->ready = false;
+	slot->state = SS_SLOT_EMPTY;
+	slot->device_index = 0;
+	for (int i = 1; i < SS_MAX_LOCAL_PLAYERS; ++i)
+	{
+		if (ss_state.slots[i].active)
+		{
+			count = i + 1;
+		}
+	}
+	SS_SetPlayerCount(count);
+	return true;
+}
+
+qboolean
 SS_SetSlotReady(int slot_index, qboolean ready)
 {
 	ss_local_player_t *slot = SS_GetSlot(slot_index);
@@ -4487,6 +4662,10 @@ SS_BeginSession(void)
 		slot->exit_hold_active = false;
 		slot->exit_hold_start = 0;
 		slot->connect_time = 0;
+		slot->centerstring[0] = '\0';
+		slot->centertime_off = 0.0f;
+		memset(slot->notify, 0, sizeof(slot->notify));
+		slot->notify_count = 0;
 		memset(&slot->screen_image, 0, sizeof(slot->screen_image));
 		memset(&slot->player_tips, 0, sizeof(slot->player_tips));
 		slot->parse_entities_num = 0;
@@ -4541,6 +4720,10 @@ SS_EndSession(void)
 		ss_state.slots[i].exit_hold_active = false;
 		ss_state.slots[i].exit_hold_start = 0;
 		ss_state.slots[i].connect_time = 0;
+		ss_state.slots[i].centerstring[0] = '\0';
+		ss_state.slots[i].centertime_off = 0.0f;
+		memset(ss_state.slots[i].notify, 0, sizeof(ss_state.slots[i].notify));
+		ss_state.slots[i].notify_count = 0;
 		ss_state.slots[i].parse_entities_num = 0;
 		ss_state.slots[i].snapshot_valid = false;
 		memset(&ss_state.slots[i].frame, 0, sizeof(ss_state.slots[i].frame));
@@ -5059,7 +5242,7 @@ SS_DrawCompactSessionMenu(const ss_viewport_t *viewport, ss_local_player_t *slot
 			Draw_Fill(x - 1, y - 3, viewport->w - 15, row_height - 2, 50);
 			Draw_Fill(x - 1, y - 3, 2, row_height - 2, 140);
 		}
-		SS_DrawCompactString(x + 5, y, ss_session_actions[row], columns - 1, selected);
+		SS_DrawCompactString(x + 5, y, SS_SessionActionLabel(slot, row), columns - 1, selected);
 	}
 	if (!SS_IsDeviceConnected(slot->device_index))
 	{
@@ -5081,7 +5264,14 @@ SS_DrawCompactSessionMenu(const ss_viewport_t *viewport, ss_local_player_t *slot
 			elapsed = Sys_Milliseconds() - slot->exit_hold_start;
 			if (elapsed >= 3000)
 			{
-				SS_ExitToMultiplayerMenu();
+				if (slot->local_index > 0)
+				{
+					SS_DropSlot(slot);
+				}
+				else
+				{
+					SS_ExitToMultiplayerMenu();
+				}
 				return;
 			}
 		}
@@ -5190,7 +5380,7 @@ SS_DrawSessionOverlay(qboolean showing_winner)
 		{
 			y = viewport->y + (int)((58 + item * 18) * scale);
 
-			SS_DrawCenteredStringInRect(viewport, y, ss_session_actions[item],
+			SS_DrawCenteredStringInRect(viewport, y, SS_SessionActionLabel(slot, item),
 				slot->menu_cursor == item, scale);
 		}
 
@@ -5208,6 +5398,11 @@ SS_DrawSessionOverlay(qboolean showing_winner)
 
 				if (hold_elapsed >= 3000)
 				{
+					if (slot->local_index > 0)
+					{
+						SS_DropSlot(slot);
+						continue;
+					}
 					SS_ExitToMultiplayerMenu();
 					return;
 				}

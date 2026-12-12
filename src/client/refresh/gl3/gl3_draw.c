@@ -188,7 +188,14 @@ GL3_Draw_GetPicSize(int *w, int *h, const char *pic)
 void
 GL3_Draw_StretchPic(int x, int y, int w, int h, const char *pic)
 {
-	gl3image_t *gl = R_FindPic(pic, (findimage_t)GL3_FindImage);
+	gl3image_t *gl;
+
+	if (!pic || w <= 0 || h <= 0)
+	{
+		return;
+	}
+
+	gl = R_FindPic(pic, (findimage_t)GL3_FindImage);
 
 	if (!gl)
 	{
@@ -205,7 +212,14 @@ GL3_Draw_StretchPic(int x, int y, int w, int h, const char *pic)
 void
 GL3_Draw_PicScaled(int x, int y, const char *pic, float factor)
 {
-	gl3image_t *gl = R_FindPic(pic, (findimage_t)GL3_FindImage);
+	gl3image_t *gl;
+
+	if (!pic || factor <= 0.0f)
+	{
+		return;
+	}
+
+	gl = R_FindPic(pic, (findimage_t)GL3_FindImage);
 	if (!gl)
 	{
 		Com_Printf("Can't find pic: %s\n", pic);

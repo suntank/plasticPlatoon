@@ -963,7 +963,7 @@ IN_CenterView(void)
 	}
 	else	// start centering the view
 	{
-		center_target = cl.viewangles[PITCH] - SHORT2ANGLE(cl.frame.playerstate.pmove.delta_angles[PITCH]);
+		center_target = cl.viewangles[PITCH] + SHORT2ANGLE(cl.frame.playerstate.pmove.delta_angles[PITCH]);
 		center_progress = 0.0f;
 		center_start = sys_frame_time;
 	}

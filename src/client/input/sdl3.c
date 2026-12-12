@@ -1610,12 +1610,13 @@ IN_Move(usercmd_t *cmd)
 
 			if (gyro_in.x)
 			{
-				cl.viewangles[YAW] += gyro_in.x * factor;
+				cl.viewangles[YAW] += gyro_in.x * factor * turn_scale;
 			}
 
 			if (gyro_in.y)
 			{
-				cl.viewangles[PITCH] -= gyro_in.y * factor;
+				cl.viewangles[PITCH] -= gyro_in.y * factor * turn_scale *
+					SS_ProfilePitchFactor(primary, 1.0f);
 			}
 		}
 	}

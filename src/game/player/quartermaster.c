@@ -632,8 +632,8 @@ QM_SendLayout(edict_t *ent, int upgrade_cost)
 		Com_sprintf(layout, sizeof(layout), "quartermaster qmup %s xv 16 ", tiers);
 	}
 
-	QM_LayoutLine(layout, 16, deathmatch->value ? "MATCH COMPLETE  /  QUARTERMASTER" :
-		"MISSION COMPLETE  /  QUARTERMASTER", true);
+	QM_LayoutLine(layout, 16, deathmatch->value ? "MATCH COMPLETE / QUARTERMASTER" :
+		"MISSION COMPLETE / QUARTERMASTER", true);
 	QM_LayoutLine(layout, 32, va("%d Sprues", progress->sprues), true);
 	if (deathmatch->value)
 	{
@@ -655,7 +655,7 @@ QM_SendLayout(edict_t *ent, int upgrade_cost)
 	}
 	if (!deathmatch->value)
 	{
-		QM_LayoutLine(layout, 44, va("Earned  %d combat  +  %d found",
+		QM_LayoutLine(layout, 44, va("Earned %d combat + %d found",
 			progress->kills_earned, progress->discoveries_earned), false);
 	}
 
@@ -752,7 +752,7 @@ QM_SendLayout(edict_t *ent, int upgrade_cost)
 			"* Need more Sprues", false);
 	}
 	QM_LayoutLine(layout, 220, deathmatch->value ? "D-PAD  A/RT SELECT  START READY" :
-		"LB/LT RB TABS  A/RT SELECT  START READY", false);
+		"LB/RB TABS  A/RT BUY  START READY", false);
 	Q_strlcat(layout, deathmatch->value ? "qmdm " : "qmweapons ", sizeof(layout));
 	if (resupply && focus < rows)
 	{

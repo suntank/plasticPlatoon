@@ -365,6 +365,95 @@ SCR_DrawCenterString(void)
 	while (1);
 }
 
+void
+SCR_DrawCenterStringInRect(const char *str, int left, int top, int width, int height, float scale)
+{
+	const char *start = str;
+	int lines = 1;
+	int max_cols;
+	int l, j;
+	int x, y;
+	float char_scale;
+	const int char_unscaled = 8;
+
+	if (!str || !str[0] || width <= 0 || height <= 0 || scale <= 0.0f)
+	{
+		return;
+	}
+
+	for (const char *p = str; *p; p++)
+	{
+		if (*p == '\n')
+		{
+			lines++;
+		}
+	}
+
+	char_scale = fmaxf(0.5f, fminf(scale, width / 320.0f));
+	max_cols = Q_clamp((int)((width - 16) / (char_unscaled * char_scale)), 12, 40);
+
+	if (lines <= 4)
+	{
+		y = top + (int)(height * 0.35f);
+	}
+	else
+	{
+		y = top + (int)(20 * char_scale);
+	}
+
+	while (*start)
+	{
+		for (l = 0; l < max_cols; l++)
+		{
+			if ((start[l] == '\n') || !start[l])
+			{
+				break;
+			}
+		}
+
+		x = left + (width - (int)(l * char_unscaled * char_scale)) / 2;
+		SCR_AddDirtyPoint(x, y);
+
+		for (j = 0; j < l; j++)
+		{
+			Draw_CharScaled(x + (int)(j * char_unscaled * char_scale), y, start[j], char_scale);
+		}
+
+		SCR_AddDirtyPoint(x + (int)(l * char_unscaled * char_scale), y + (int)(char_unscaled * char_scale));
+		y += (int)(char_unscaled * char_scale);
+
+		start += l;
+		if (*start == '\n')
+		{
+			start++;
+		}
+		else
+		{
+			while (*start && *start != '\n')
+			{
+				start++;
+			}
+			if (*start == '\n')
+			{
+				start++;
+			}
+		}
+	}
+}
+
+void
+SCR_CheckDrawPrimaryCenterStringInRect(int left, int top, int width, int height, float scale)
+{
+	scr_centertime_off -= cls.rframetime;
+
+	if (scr_centertime_off <= 0)
+	{
+		return;
+	}
+
+	SCR_DrawCenterStringInRect(scr_centerstring, left, top, width, height, scale);
+}
+
 static void
 SCR_CheckDrawCenterString(void)
 {
@@ -1122,8 +1211,8 @@ SCR_TouchPics(void)
 }
 
 static void
-SCR_ExecuteViewportLayout(char *s, int left, int top, int width, int height,
-	float scale)
+SCR_ExecuteViewportLayout(char *s, const frame_t *frame, int playernum,
+	int left, int top, int width, int height, float scale)
 {
 	int x, y;
 
@@ -1132,7 +1221,12 @@ SCR_ExecuteViewportLayout(char *s, int left, int top, int width, int height,
 		return;
 	}
 
-	if (!s[0])
+	if (!frame)
+	{
+		frame = &cl.frame;
+	}
+
+	if (!s || !s[0])
 	{
 		return;
 	}
@@ -1203,9 +1297,9 @@ SCR_ExecuteViewportLayout(char *s, int left, int top, int width, int height,
 				continue;
 			}
 
-			value = cl.frame.playerstate.stats[index];
+			value = frame->playerstate.stats[index];
 
-			if (cl.frame.playerstate.pmove.pm_type == PM_VEHICLE && index == STAT_HEALTH_ICON)
+			if (frame->playerstate.pmove.pm_type == PM_VEHICLE && index == STAT_HEALTH_ICON)
 			{
 				SCR_AddDirtyPoint(x, y);
 				SCR_AddDirtyPoint(x + (int)(32 * scale), y + (int)(16 * scale));
@@ -1213,9 +1307,9 @@ SCR_ExecuteViewportLayout(char *s, int left, int top, int width, int height,
 				continue;
 			}
 
-			if (value >= MAX_IMAGES)
+			if (value < 0 || value >= MAX_IMAGES)
 			{
-				Com_DPrintf("%s: Pic %d >= MAX_IMAGES in pic\n",
+				Com_DPrintf("%s: Pic %d out of range in pic\n",
 					__func__, value);
 				continue;
 			}
@@ -1227,9 +1321,12 @@ SCR_ExecuteViewportLayout(char *s, int left, int top, int width, int height,
 
 				text = cl.configstrings[CS_IMAGES + value];
 				Draw_GetPicSize(&w, &h, text);
-				SCR_AddDirtyPoint(x, y);
-				SCR_AddDirtyPoint(x + (w - 1) * scale, y + (h - 1) * scale);
-				Draw_PicScaled(x, y, text, scale);
+				if (w > 0 && h > 0)
+				{
+					SCR_AddDirtyPoint(x, y);
+					SCR_AddDirtyPoint(x + (w - 1) * scale, y + (h - 1) * scale);
+					Draw_PicScaled(x, y, text, scale);
+				}
 			}
 
 			continue;
@@ -1321,7 +1418,7 @@ SCR_ExecuteViewportLayout(char *s, int left, int top, int width, int height,
 
 			sprintf(block, "%3d %3d %-12.12s", score, ping, ci->name);
 
-			if (value == cl.playernum)
+			if (value == playernum)
 			{
 				DrawAltStringScaled(x, y, block, scale);
 			}
@@ -1341,8 +1438,11 @@ SCR_ExecuteViewportLayout(char *s, int left, int top, int width, int height,
 			/* draw a pic from a name */
 			token = COM_Parse(&s);
 			Draw_GetPicSize(&w, &h, token);
-			SCR_AddDirtyPoint(x, y);
-			SCR_AddDirtyPoint(x + scale * (w - 1), y + scale * (h - 1));
+			if (w > 0 && h > 0)
+			{
+				SCR_AddDirtyPoint(x, y);
+				SCR_AddDirtyPoint(x + scale * (w - 1), y + scale * (h - 1));
+			}
 			Draw_PicScaled(x, y, token, scale);
 			continue;
 		}
@@ -1355,7 +1455,7 @@ SCR_ExecuteViewportLayout(char *s, int left, int top, int width, int height,
 			token = COM_Parse(&s);
 			width = (int)strtol(token, (char **)NULL, 10);
 			token = COM_Parse(&s);
-			value = cl.frame.playerstate.stats[(int)strtol(token, (char **)NULL, 10)];
+			value = frame->playerstate.stats[(int)strtol(token, (char **)NULL, 10)];
 			SCR_DrawFieldScaled(x, y, 0, width, value, scale);
 			continue;
 		}
@@ -1366,7 +1466,7 @@ SCR_ExecuteViewportLayout(char *s, int left, int top, int width, int height,
 			int color, value, width;
 
 			width = 3;
-			value = cl.frame.playerstate.stats[STAT_HEALTH];
+			value = frame->playerstate.stats[STAT_HEALTH];
 
 			if (value > 25)
 			{
@@ -1374,14 +1474,14 @@ SCR_ExecuteViewportLayout(char *s, int left, int top, int width, int height,
 			}
 			else if (value > 0)
 			{
-				color = (cl.frame.serverframe >> 2) & 1; /* flash */
+				color = (frame->serverframe >> 2) & 1; /* flash */
 			}
 			else
 			{
 				color = 1;
 			}
 
-			if (cl.frame.playerstate.stats[STAT_FLASHES] & 1)
+			if (frame->playerstate.stats[STAT_FLASHES] & 1)
 			{
 				Draw_PicScaled(x, y, "field_3", scale);
 			}
@@ -1396,7 +1496,7 @@ SCR_ExecuteViewportLayout(char *s, int left, int top, int width, int height,
 			int color, value, width;
 
 			width = 3;
-			value = cl.frame.playerstate.stats[STAT_AMMO];
+			value = frame->playerstate.stats[STAT_AMMO];
 
 			if (value > 5)
 			{
@@ -1404,14 +1504,14 @@ SCR_ExecuteViewportLayout(char *s, int left, int top, int width, int height,
 			}
 			else if (value >= 0)
 			{
-				color = (cl.frame.serverframe >> 2) & 1; /* flash */
+				color = (frame->serverframe >> 2) & 1; /* flash */
 			}
 			else
 			{
 				continue; /* negative number = don't show */
 			}
 
-			if (cl.frame.playerstate.stats[STAT_FLASHES] & 4)
+			if (frame->playerstate.stats[STAT_FLASHES] & 4)
 			{
 				Draw_PicScaled(x, y, "field_3", scale);
 			}
@@ -1426,7 +1526,7 @@ SCR_ExecuteViewportLayout(char *s, int left, int top, int width, int height,
 			int color, value, width;
 
 			width = 3;
-			value = cl.frame.playerstate.stats[STAT_ARMOR];
+			value = frame->playerstate.stats[STAT_ARMOR];
 
 			if (value < 1)
 			{
@@ -1435,7 +1535,7 @@ SCR_ExecuteViewportLayout(char *s, int left, int top, int width, int height,
 
 			color = 0; /* green */
 
-			if (cl.frame.playerstate.stats[STAT_FLASHES] & 2)
+			if (frame->playerstate.stats[STAT_FLASHES] & 2)
 			{
 				Draw_PicScaled(x, y, "field_3", scale);
 			}
@@ -1458,7 +1558,7 @@ SCR_ExecuteViewportLayout(char *s, int left, int top, int width, int height,
 				continue;
 			}
 
-			index = cl.frame.playerstate.stats[index];
+			index = frame->playerstate.stats[index];
 
 			if ((index < 0) || (index >= MAX_CONFIGSTRINGS))
 			{
@@ -1515,7 +1615,7 @@ SCR_ExecuteViewportLayout(char *s, int left, int top, int width, int height,
 			}
 			else
 			{
-				value = cl.frame.playerstate.stats[index];
+				value = frame->playerstate.stats[index];
 			}
 
 			if (!value)
@@ -1871,7 +1971,27 @@ SCR_ExecuteLayoutString(char *s)
 		scale = fminf(scale, fminf(viddef.width / 320.0f, viddef.height / 240.0f));
 	}
 
-	SCR_ExecuteViewportLayout(s, 0, 0, viddef.width, viddef.height, scale);
+	SCR_ExecuteViewportLayout(s, &cl.frame, cl.playernum, 0, 0, viddef.width, viddef.height, scale);
+}
+
+void
+SCR_DrawViewportLayout(char *layout, const frame_t *frame, int playernum,
+	int left, int top, int width, int height)
+{
+	float scale;
+
+	if (!layout || !layout[0] || !frame || width <= 0 || height <= 0)
+	{
+		return;
+	}
+
+	scale = fminf(SCR_GetHUDScale(), fminf(width / 320.0f, height / 240.0f));
+	if (scale <= 0.0f)
+	{
+		return;
+	}
+
+	SCR_ExecuteViewportLayout(layout, frame, playernum, left, top, width, height, scale);
 }
 
 static void
@@ -1889,13 +2009,13 @@ SCR_DrawLegacyQuartermaster(char *layout, int left, int top, int width, int heig
 	Draw_Fill(x + (int)(8 * scale), y + (int)(182 * scale),
 		(int)(288 * scale), Q_max(1, (int)scale), 8);
 
-	SCR_ExecuteViewportLayout(layout, left, top, width, height, scale);
+	SCR_ExecuteViewportLayout(layout, &cl.frame, cl.playernum, left, top, width, height, scale);
 }
 
 enum
 {
 	QM_ART_TIERS = 4,
-	QM_RESUPPLY_ROWS = 11,
+	QM_RESUPPLY_ROWS = 12,
 	QM_PURCHASE_MS = 700, /* Audible portion of purchase_upgrade.wav. */
 	QM_TIER_POP_MS = 340
 };
@@ -2395,7 +2515,7 @@ SCR_DrawQuartermasterPanel(const quartermaster_panel_t *panel, const cl_qm_purch
 
 		for (int i = 0; i < QM_RESUPPLY_ROWS && panel->rows[i].text[0]; i++)
 		{
-			int y = 113 + i * 8;
+			int y = 111 + i * 8;
 			const quartermaster_line_t *row = &panel->rows[i];
 
 			SCR_QMRow(&canvas, y, 8, row->selected);
@@ -2448,15 +2568,15 @@ SCR_DrawQuartermasterPanel(const quartermaster_panel_t *panel, const cl_qm_purch
 		}
 	}
 
-	SCR_QMRow(&canvas, 204, 15, panel->ready.selected);
-	SCR_QMText(&canvas, 20, 208, panel->ready.text, 16, 1.0f, panel->ready.selected);
+	SCR_QMRow(&canvas, 208, 12, panel->ready.selected);
+	SCR_QMText(&canvas, 20, 210, panel->ready.text, 16, 1.0f, panel->ready.selected);
 	if (squad)
 	{
 		int ready_width = Q_min(22, (int)strlen(squad));
 
-		SCR_QMText(&canvas, 302 - ready_width * 8, 208, squad, ready_width, 1.0f, true);
+		SCR_QMText(&canvas, 302 - ready_width * 8, 210, squad, ready_width, 1.0f, true);
 	}
-	SCR_QMText(&canvas, 20, 221, panel->feedback, 36, 1.0f, true);
+	SCR_QMText(&canvas, 20, 222, panel->feedback, 36, 1.0f, true);
 	SCR_QMText(&canvas, 20, 232, gamepad ? panel->controls :
 		(panel->deathmatch ? "UP/DN ROW  FIRE SELECT" : "UP/DN ROW  A/D OR 1-3 TAB  FIRE"),
 		38, 0.875f, false);
@@ -2768,7 +2888,8 @@ SCR_DrawDeathmatchWinner(void)
 	}
 	if (stats[STAT_LAYOUTS] & LAYOUT_TEAM_DEATHMATCH)
 	{
-		SCR_DrawTeamScores(&cl.frame.playerstate, canvas.x, canvas.y + (int)(165 * canvas.scale),
+		SCR_DrawTeamScores(&cl.frame.playerstate, canvas.x,
+			canvas.y + (int)((portraits ? 205 : 165) * canvas.scale),
 			(int)(320 * canvas.scale), 1.5f * canvas.scale);
 	}
 	else
@@ -2903,7 +3024,7 @@ SCR_DrawDeathmatchAwards(char *layout, const frame_t *frame, int left, int top, 
 	{
 		SCR_QMFill(&canvas, 0, 0, 320, 240, PP_UI_SURFACE);
 		SCR_QMFill(&canvas, 16, 32, 288, 1, PP_UI_BRASS);
-		SCR_ExecuteViewportLayout(layout, left, top, width, height, scale);
+		SCR_ExecuteViewportLayout(layout, frame, cl.playernum, left, top, width, height, scale);
 		return;
 	}
 	if (dm_award_audio.servercount != cl.servercount)
@@ -3226,7 +3347,7 @@ SCR_DrawGameBirdStats(void)
 	ammo_color = ps->stats[STAT_AMMO] > 5 ? 0 : (cl.frame.serverframe >> 2) & 1;
 	if (ps->pmove.pm_type == PM_VEHICLE || (ps->stats[STAT_LAYOUTS] & LAYOUT_HELICOPTER_PILOT))
 	{
-		SCR_DrawHUDStat(margin, viddef.height - margin - (int)(24 * scale), 0,
+		SCR_DrawHUDStat(margin, viddef.height - margin - (int)(HUD_STAT_ICON_SIZE * scale), 0,
 			"HULL", ps->stats[STAT_HEALTH], false, scale);
 	}
 	else
@@ -3443,7 +3564,7 @@ SCR_DrawADSOverlay(void)
 			ads_kick_offset = 0.0f;
 		}
 
-		kick_y = (int)(ads_kick_offset + 0.5f);
+		kick_y = (int)(ads_kick_offset * (viddef.height / 480.0f) + 0.5f);
 	}
 	else
 	{
@@ -3452,7 +3573,26 @@ SCR_DrawADSOverlay(void)
 
 	ads_last_muzzle_seq = pp_viewmodel_muzzle_seq;
 
-	Draw_StretchPic(0, kick_y, viddef.width, viddef.height, overlay_pic);
+	{
+		int pic_w = 0;
+		int pic_h = 0;
+
+		Draw_GetPicSize(&pic_w, &pic_h, overlay_pic);
+		if (pic_w > 0 && pic_h > 0)
+		{
+			float scale = Q_min(viddef.width / (float)pic_w, viddef.height / (float)pic_h);
+			int draw_w = (int)(pic_w * scale + 0.5f);
+			int draw_h = (int)(pic_h * scale + 0.5f);
+			int draw_x = (viddef.width - draw_w) / 2;
+			int draw_y = (viddef.height - draw_h) / 2 + kick_y;
+
+			Draw_StretchPic(draw_x, draw_y, draw_w, draw_h, overlay_pic);
+		}
+		else
+		{
+			Draw_StretchPic(0, kick_y, viddef.width, viddef.height, overlay_pic);
+		}
+	}
 	SCR_AddDirtyPoint(0, 0);
 	SCR_AddDirtyPoint(viddef.width - 1, viddef.height - 1);
 }
@@ -4077,20 +4217,20 @@ SCR_DrawSpeed(void)
 
 	if (cl_showspeed->value == 1) //Draw speed and xy speed at top right
 	{
-		xPos = viddef.width - str_len;
+		xPos = Q_max(0, viddef.width - str_len);
 
 		if (cl_showfps->value == 1 || cl_showfps->value == 2)  // If showfps is enabled, draw it underneath
 		{
-			yPos = scale * 10;
+			yPos = (int)(scale * 10);
 		}
 		else if (cl_showfps->value > 2)
 		{
-			yPos = scale * 20;
+			yPos = (int)(scale * 20);
 		}
 
 		DrawStringScaled(xPos, yPos, spd_str, scale);
 		SCR_AddDirtyPoint(xPos, yPos);
-		SCR_AddDirtyPoint(viddef.width, yPos);
+		SCR_AddDirtyPoint(viddef.width - 1, yPos);
 	}
 
 	else if (cl_showspeed->value > 1) //Draw only xy speed under the crosshair
@@ -4278,19 +4418,19 @@ SCR_Framecounter(void)
 		Com_sprintf(str, sizeof(str), "Min: %7.2ffps, Max: %7.2ffps, Avg: %7.2ffps",
 			1000000.0 / longest, 1000000.0 / shortest, fps);
 
-	x = viddef.width - scale * (strlen(str) * CHAR_SIZE + 2);
+	x = Q_max(0, viddef.width - scale * (strlen(str) * CHAR_SIZE + 2));
 	DrawStringScaled(x, 0, str, scale);
 	SCR_AddDirtyPoint(x, 0);
-	SCR_AddDirtyPoint(viddef.width, 0);
+	SCR_AddDirtyPoint(viddef.width - 1, 0);
 
 	if (cl_showfps->value > 2)
 	{
 		Com_sprintf(str, sizeof(str), "Max: %5.2fms, Min: %5.2fms, Avg: %5.2fms",
 			longest / 1000.0, shortest / 1000.0, average / 1000.0);
-		x = viddef.width - scale * (strlen(str) * CHAR_SIZE + 2);
+		x = Q_max(0, viddef.width - scale * (strlen(str) * CHAR_SIZE + 2));
 		DrawStringScaled(x, scale * 10, str, scale);
 		SCR_AddDirtyPoint(x, scale * 10);
-		SCR_AddDirtyPoint(viddef.width, scale + 10);
+		SCR_AddDirtyPoint(viddef.width - 1, (int)(scale * 10 + 8));
 	}
 }
 
@@ -4431,22 +4571,7 @@ SCR_UpdateScreen(void)
 					SS_DrawGameplayHUD();
 				}
 
-				if ((cl.frame.playerstate.stats[STAT_LAYOUTS] & 1) &&
-					!(cl.frame.playerstate.stats[STAT_LAYOUTS] & LAYOUT_DM_AWARDS))
-				{
-					SCR_DrawLayout();
-				}
-
-				if (cl.frame.playerstate.stats[STAT_LAYOUTS] & 2)
-				{
-					CL_DrawInventory();
-				}
-
 				SCR_DrawNet();
-				if (!(cl.frame.playerstate.stats[STAT_LAYOUTS] & (LAYOUT_QUARTERMASTER | LAYOUT_DM_AWARDS)))
-				{
-					SCR_CheckDrawCenterString();
-				}
 			}
 			else
 			{
