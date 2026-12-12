@@ -156,8 +156,11 @@ A hosted match adds as many bots as **Max Players** allows after reserving a
 slot for the host. Split-screen reserves a slot for each local player and
 adds the selected bots to the match.
 
-From the host or dedicated server console, run `addbot` or `addbot "Name"` on
-an active deathmatch map. Bots use player slots, collect supplies, and fight
+From the host or dedicated server console, run `addbot`, `addbot "Name"` or
+`addbot "Name" blue` on an active deathmatch map. The optional colour is any
+soldier skin (`blue`, `gray`, `green`, `orange`, `pink`, `purple`, `red`,
+`skin`, `tan`, `white`); without one a bot is green. Team Deathmatch still
+assigns team colours. Bots use player slots, collect supplies, and fight
 opponents they can see. They choose from loaded weapons based on distance and
 can follow an opponent's last known position. They release the trigger when
 they lose sight and start knife swings only within melee reach. Use
