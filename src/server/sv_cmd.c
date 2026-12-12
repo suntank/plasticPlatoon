@@ -857,11 +857,29 @@ SV_AddBot(const char *requested_name)
 	client_t *cl;
 	edict_t *ent;
 	int slot;
+	int bot_count = 0;
+	cvar_t *bot_max;
+	int max_bots;
 	char name[16], requested[16];
 
 	if (sv.state != ss_game || !Cvar_VariableValue("deathmatch"))
 	{
 		Com_Printf("Bots require an active deathmatch map.\n");
+		return false;
+	}
+
+	bot_max = Cvar_Get("bot_max", "16", 0);
+	max_bots = (int)Q_clamp((int)bot_max->value, 0, MAX_CLIENTS - 1);
+	for (int i = 0; i < (int)maxclients->value; i++)
+	{
+		if (svs.clients[i].state != cs_free && svs.clients[i].bot)
+		{
+			bot_count++;
+		}
+	}
+	if (bot_count >= max_bots)
+	{
+		Com_Printf("Bot limit (%d) reached.\n", max_bots);
 		return false;
 	}
 

@@ -589,19 +589,39 @@ T_Damage(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 	/* friendly fire avoidance if enabled you
 	   can't hurt teammates (but you can hurt
 	   yourself) knockback still occurs */
-	if (mod != MOD_TANK_DESTROYED && mod != MOD_JEEP_DESTROYED && (targ != attacker) && ((deathmatch->value &&
-		  ((int)(dmflags->value) & (DF_MODELTEAMS | DF_SKINTEAMS))) ||
-		 coop->value))
+	if (mod != MOD_TANK_DESTROYED && mod != MOD_JEEP_DESTROYED && (targ != attacker))
 	{
-		if (OnSameTeam(targ, attacker))
+		edict_t *target_owner = targ->client ? targ :
+			((targ->activator && targ->activator->client &&
+			  (targ->activator->client->tank == targ ||
+			   targ->activator->client->jeep == targ ||
+			   (targ->activator->target_ent == targ && targ->classname &&
+			    !strcmp(targ->classname, "vehicle_plastic_helicopter")))) ? targ->activator : NULL);
+
+		if (target_owner && target_owner != attacker)
 		{
-			if ((int)(dmflags->value) & DF_NO_FRIENDLY_FIRE)
+			qboolean friendly = false;
+
+			if (coop->value && attacker->client)
 			{
-				damage = 0;
+				friendly = true;
 			}
-			else
+			else if (deathmatch->value &&
+				(DM_IsTeamMatch() || ((int)(dmflags->value) & (DF_MODELTEAMS | DF_SKINTEAMS))))
 			{
-				mod |= MOD_FRIENDLY_FIRE;
+				friendly = OnSameTeam(target_owner, attacker);
+			}
+
+			if (friendly)
+			{
+				if ((int)(dmflags->value) & DF_NO_FRIENDLY_FIRE)
+				{
+					damage = 0;
+				}
+				else
+				{
+					mod |= MOD_FRIENDLY_FIRE;
+				}
 			}
 		}
 	}
@@ -609,7 +629,8 @@ T_Damage(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 	meansOfDeath = mod;
 
 	if ((targ->flags & FL_FIRE_ONLY) && (mod & ~MOD_FRIENDLY_FIRE) != MOD_FLAME &&
-		(mod & ~MOD_FRIENDLY_FIRE) != MOD_FLAME_SPLASH)
+		(mod & ~MOD_FRIENDLY_FIRE) != MOD_FLAME_SPLASH &&
+		(mod & ~MOD_FRIENDLY_FIRE) != MOD_BURNING)
 	{
 		if (damage > 0)
 		{
@@ -755,9 +776,14 @@ T_Damage(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 		if (!client || !client->coop_rescue.bleedout_frame)
 		{
 			qboolean bot_hit = (attacker->svflags & SVF_BOT) && client && targ->health > 0;
-			if (client && deathmatch->value && take > 0)
+			if (client && deathmatch->value && take > 0 && targ->health > 0)
 			{
 				MatchLog_Damage(targ, attacker, take);
+			}
+			if ((targ->svflags & SVF_BOT) && targ->health > 0 && take > 0 &&
+				attacker && attacker != targ)
+			{
+				Bot_OnDamage(targ, attacker);
 			}
 			targ->health -= take;
 			if (bot_hit)

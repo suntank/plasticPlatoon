@@ -7,12 +7,14 @@ typedef struct
 	int target;
 	qboolean active, ads;
 	float hip_pitch, hip_yaw;
+	int last_framenum;
+	int frame_msec;
 } pp_aimassist_state_t;
 
 /* Deliberately transient: changing gclient_t would invalidate existing saves. */
 static pp_aimassist_state_t aim_states[MAX_CLIENTS];
 static cvar_t *assist_enabled, *assist_range, *assist_ads_cone;
-static cvar_t *assist_hip_cone, *assist_hip_speed;
+static cvar_t *assist_hip_cone, *assist_hip_speed, *assist_dm;
 
 /* Low enemies grow rapidly farther below the reticle as they approach. Keep
  * this extra reach local and vertical; turning toward a target is still manual. */
@@ -67,6 +69,7 @@ PP_AimAssist_Init(void)
 	assist_ads_cone = gi.cvar("sv_aimassist_ads_cone", "8", 0);
 	assist_hip_cone = gi.cvar("sv_aimassist_hip_cone", "6", 0);
 	assist_hip_speed = gi.cvar("sv_aimassist_hip_speed", "40", 0);
+	assist_dm = gi.cvar("sv_aimassist_dm", "1", 0);
 }
 
 void
@@ -100,7 +103,7 @@ PP_AimAssist_Target(edict_t *player, edict_t *target, qboolean ads, float cone, 
 	}
 	if (deathmatch->value)
 	{
-		if (!target->client || target->client->resp.spectator ||
+		if (!assist_dm->value || !target->client || target->client->resp.spectator ||
 			target->solid == SOLID_NOT || (target->flags & FL_NOTARGET) || OnSameTeam(player, target))
 		{
 			return false;
@@ -203,7 +206,23 @@ PP_AimAssist_Update(edict_t *ent, const usercmd_t *cmd)
 		state->hip_pitch = state->hip_yaw = 0;
 	}
 	state->target = target;
-	dt = Q_clamp(cmd->msec * 0.001f, 0, 0.2f);
+	if (level.framenum > 0)
+	{
+		int msec;
+
+		if (state->last_framenum != level.framenum)
+		{
+			state->last_framenum = level.framenum;
+			state->frame_msec = 0;
+		}
+		msec = Q_clamp(cmd->msec, 0, Q_max(0, 200 - state->frame_msec));
+		state->frame_msec += msec;
+		dt = Q_clamp(msec * 0.001f, 0, 0.2f);
+	}
+	else
+	{
+		dt = Q_clamp(cmd->msec * 0.001f, 0, 0.2f);
+	}
 	step = PP_AimAssist_Value(assist_hip_speed, 40, 1, 180) * dt;
 	if (state->ads)
 	{

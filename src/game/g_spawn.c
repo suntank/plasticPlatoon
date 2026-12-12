@@ -705,6 +705,8 @@ SpawnEntities(const char *mapname, char *entities, const char *spawnpoint)
 	}
 
 	Bot_ResetLevel();
+	G_ClearHeatSpots();
+	MatchLog_Reset();
 	gi.FreeTags(TAG_LEVEL);
 
 	memset(&level, 0, sizeof(level));

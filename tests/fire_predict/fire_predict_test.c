@@ -274,6 +274,37 @@ main(void)
 			assert(frame == 9 && oldframe == 8 && lerp == 0.5f);
 		}
 		puts("At 40 Hz the frames are learned and played at the weapon's own pace");
+
+		/* Ready returned at 40 Hz holds prediction until server_done_time + GUN_STEP_MS,
+		 * and negative servertime offsets do not corrupt learned sequences. */
+		{
+			int prev_idle;
+
+			assert(CL_FirePredict_Confirm(local, MZ_SHOTGUN) == -1);
+			play.active = false;
+			FrameAt(true, 12);
+			Press();
+			cls.realtime += 50;
+			prev_idle = play.idle_frame;
+			Press(); /* active re-fire keeps idle_frame */
+			assert(play.active && play.idle_frame == prev_idle);
+			FrameAt(false, 8);
+			FrameAt(true, 12); /* ready returns at servertime T */
+			cls.realtime += 500;
+			FrameAt(true, 12); /* +25ms: still within GUN_STEP_MS */
+			FrameAt(true, 12); /* +50ms */
+			FrameAt(true, 12); /* +75ms */
+			assert(CL_FirePredict_GunFrame(shotgun, &frame, &oldframe, &lerp));
+			FrameAt(true, 12); /* +100ms >= server_done_time + GUN_STEP_MS: released */
+			assert(!CL_FirePredict_GunFrame(shotgun, &frame, &oldframe, &lerp));
+
+			/* Negative servertime delta drops active recording safely. */
+			FrameAt(false, 8);
+			cl.frame.servertime -= 200;
+			cl.frame.serverframe++;
+			CL_FirePredict_Frame();
+			assert(!rec.active);
+		}
 	}
 	return 0;
 }

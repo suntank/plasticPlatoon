@@ -731,7 +731,8 @@ Bot_HoldVantage(edict_t *ent, bot_actor_t *actor)
 						(int)(ent - g_edicts - 1), number, target->targetname ? target->targetname : "unnamed",
 						sniper->classname, ent->s.origin[0], ent->s.origin[1], ent->s.origin[2]);
 			}
-			BotCombat_Observe(ent, &actor->combat);
+			if (g_step_frame)
+				BotCombat_Observe(ent, &actor->combat);
 			BotCombat_Run(ent, &actor->combat, target);
 		}
 		else
@@ -1043,7 +1044,8 @@ Bot_PlanRoute(edict_t *ent, bot_actor_t *actor, bot_frame_budget_t *budget,
 	if (!nav_msec)
 		nav_msec = gi.cvar("bot_nav_msec", "8", 0);
 	float msec = isfinite(nav_msec->value) ? nav_msec->value : 8;
-	long long deadline = BotNav_TimeUS() + (long long)(1000 * Q_clamp(msec, 1, 20));
+	msec = Q_clamp(msec / G_FramesPerStep(), 0.25f, 20.0f);
+	long long deadline = BotNav_TimeUS() + (long long)(1000 * msec);
 	if (!BotNav_Searching(ent))
 		Bot_SetGoal(ent, actor);
 	if (profile)
@@ -1572,7 +1574,8 @@ void
 Bot_RunFrame(void)
 {
 	int i;
-	bot_frame_budget_t budget = {.search = -1, .local_moves = BOT_LOCAL_MOVE_BUDGET};
+	int steps = Q_max(1, G_FramesPerStep());
+	bot_frame_budget_t budget = {.search = -1, .local_moves = Q_max(1, BOT_LOCAL_MOVE_BUDGET / steps)};
 	static cvar_t *profile_cvar;
 	bot_frame_profile_t stats = {.planner_slot = -1};
 	long long started;
@@ -1717,4 +1720,17 @@ Bot_ServerCommand(const char *command)
 	}
 	gi.dprintf("bot_verify start %s total=%d spawn=%.1f %.1f %.1f\n",
 		level.mapname, verification.total, ent->s.origin[0], ent->s.origin[1], ent->s.origin[2]);
+}
+
+void
+Bot_OnDamage(edict_t *self, edict_t *attacker)
+{
+	int slot;
+
+	if (!self || !(self->svflags & SVF_BOT) || !attacker)
+		return;
+	slot = (int)(self - g_edicts) - 1;
+	if (slot < 0 || slot >= game.maxclients || !actors[slot])
+		return;
+	BotCombat_OnDamage(self, &actors[slot]->combat, attacker);
 }

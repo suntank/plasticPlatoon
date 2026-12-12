@@ -75,12 +75,23 @@ SS_SlotScopeProgress(int slot_index, const player_state_t *ps)
 	return slot && ps && CL_IsSniperEquipped(ps) ? PP_ScopeProgress(&slot->scope) : 0.0f;
 }
 
+static int
+SS_SlotScopeLevel(ss_local_player_t *slot)
+{
+	if (!slot->scope_level_set)
+	{
+		slot->scope_level = CL_ScopeLevel();
+		slot->scope_level_set = true;
+	}
+	return PP_ScopeClampLevel(slot->scope_level);
+}
+
 static qboolean
 SS_SlotADSHeld(const ss_local_player_t *slot)
 {
-	return slot->ads_down &&
-		(!slot->snapshot_valid || (!CL_IsKnifeEquipped(&slot->frame.playerstate) &&
-		 slot->frame.playerstate.pmove.pm_type != PM_VEHICLE &&
+	return slot->ads_down && !slot->menu_open && slot->state != SS_SLOT_DROPPED &&
+		(!slot->snapshot_valid || (slot->frame.playerstate.pmove.pm_type == PM_NORMAL &&
+		 !CL_IsKnifeEquipped(&slot->frame.playerstate) &&
 		 !(slot->frame.playerstate.stats[STAT_LAYOUTS] & LAYOUT_HELICOPTER_PILOT)));
 }
 
@@ -1308,6 +1319,8 @@ SS_ClearSlotSnapshot(ss_local_player_t *slot)
 	slot->snapshot_valid = false;
 	slot->gb_crouched = false;
 	memset(&slot->gb_autolevel, 0, sizeof(slot->gb_autolevel));
+	slot->scope_level = 0;
+	slot->scope_level_set = false;
 	slot->servercount = 0;
 	slot->playernum = -1;
 	slot->parse_entities_num = 0;
@@ -2331,10 +2344,15 @@ SS_UpdateSlotCombatVisualState(int slot_index, const player_state_t *ps,
 	recoil_cfg = SS_GetViewmodelRecoil(ps);
 	muzzle_seq = (slot_index == 0) ? pp_viewmodel_muzzle_seq : slot->muzzle_flash_seq;
 
-	if (Cvar_VariableValue("cl_ads_toggle") &&
-		(slot->last_gunindex != ps->gunindex || ps->pmove.pm_type >= PM_DEAD))
 	{
-		slot->ads_down = false; /* a toggled aim does not outlive its weapon */
+		qboolean ads_toggle = Cvar_VariableValue("cl_ads_toggle") != 0.0f;
+
+		if ((!ads_toggle && !slot->ads_key_down) ||
+			(ads_toggle && (slot->last_gunindex != ps->gunindex ||
+			ps->pmove.pm_type != PM_NORMAL)))
+		{
+			slot->ads_down = false; /* hold mode released or toggled aim ended */
+		}
 	}
 
 	if (slot->last_gunindex != ps->gunindex)
@@ -2371,10 +2389,15 @@ SS_UpdateSlotCombatVisualState(int slot_index, const player_state_t *ps,
 	slot->ads_active = ads_active;
 	if (slot_index > 0)
 	{
-		const qboolean aiming = SS_SlotADSHeld(slot) && ps->pmove.pm_type < PM_DEAD;
+		const qboolean flamethrower = ps->gunindex > 0 && ps->gunindex < MAX_MODELS &&
+			strstr(cl.configstrings[CS_MODELS + ps->gunindex], "v_hyperb") != NULL;
+		const qboolean aiming = SS_SlotADSHeld(slot) && !slot->menu_open &&
+			ps->pmove.pm_type == PM_NORMAL &&
+			!CL_IsKnifeEquipped(ps) &&
+			!flamethrower;
 
 		slot->scope_fov = PP_ScopeUpdate(&slot->scope, ps->gunindex,
-			CL_IsSniperEquipped(ps), aiming, CL_ScopeLevel(),
+			CL_IsSniperEquipped(ps), aiming, SS_SlotScopeLevel(slot),
 			PP_ScopePlainFov(&slot->plain_fov, ps->fov, aiming), dt);
 	}
 	PP_ModelADSUpdate(&slot->model_ads, CL_UsesModelADS(ps), ads_active,
@@ -4917,6 +4940,17 @@ SS_HandleGameplayKey(int key, qboolean down)
 	if (!strncmp(binding, "cmd ", 4))
 	{
 		binding += 4;
+	}
+
+	if ((!strcmp(binding, "weapprev") || !strcmp(binding, "weapnext")) &&
+		Cvar_VariableValue("cl_scope_wheel") && slot->snapshot_valid &&
+		!slot->menu_open && slot->frame.playerstate.pmove.pm_type == PM_NORMAL &&
+		!slot->frame.playerstate.stats[STAT_SPECTATOR] &&
+		SS_SlotADSHeld(slot) && CL_IsSniperEquipped(&slot->frame.playerstate))
+	{
+		int level = SS_SlotScopeLevel(slot);
+		slot->scope_level = PP_ScopeClampLevel(level + (!strcmp(binding, "weapprev") ? 1 : -1));
+		return true;
 	}
 
 	if (!strcmp(binding, "weapprev") || !strcmp(binding, "weapnext") ||

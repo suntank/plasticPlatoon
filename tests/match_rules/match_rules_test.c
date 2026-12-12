@@ -271,6 +271,51 @@ TestMissionLogWriteDir(edict_t *player)
 	puts("Mission event log in fs_writedir passed");
 }
 
+static void
+TestCoopFriendlyVehicleOnly(edict_t *shooter, edict_t *driver, edict_t *other)
+{
+	cvar_t noff = {.value = DF_NO_FRIENDLY_FIRE};
+	cvar_t *saved_deathmatch = deathmatch;
+	cvar_t *saved_coop = coop;
+	cvar_t *saved_dmflags = dmflags;
+
+	deathmatch = &zero;
+	coop = &one;
+	dmflags = &noff;
+
+	/* Triggered non-vehicle entity with another player as activator still takes damage. */
+	memset(other, 0, sizeof(*other));
+	other->inuse = true;
+	other->takedamage = DAMAGE_YES;
+	other->health = other->max_health = 100;
+	other->classname = "func_explosive";
+	other->activator = driver;
+	Shoot(shooter, other, 25);
+	assert(other->health == 75);
+
+	/* A player's driven vehicle IS treated as friendly. */
+	driver->client->tank = other;
+	Shoot(shooter, other, 25);
+	assert(other->health == 75);
+	driver->client->tank = NULL;
+
+	driver->client->jeep = other;
+	Shoot(shooter, other, 25);
+	assert(other->health == 75);
+	driver->client->jeep = NULL;
+
+	other->classname = "vehicle_plastic_helicopter";
+	driver->target_ent = other;
+	Shoot(shooter, other, 25);
+	assert(other->health == 75);
+	driver->target_ent = NULL;
+
+	deathmatch = saved_deathmatch;
+	coop = saved_coop;
+	dmflags = saved_dmflags;
+	puts("Co-op friendly vehicle check passed");
+}
+
 int
 main(void)
 {
@@ -305,6 +350,7 @@ main(void)
 	TestBounty(&edicts[1], &edicts[2]);
 	TestOneTierPerVisit(&edicts[1]);
 	TestSpawnProtection(&edicts[1], &edicts[2]);
+	TestCoopFriendlyVehicleOnly(&edicts[1], &edicts[2], &edicts[3]);
 	TestMatchLog(&edicts[1], &edicts[2]);
 	TestMissionLog(&edicts[1]);
 	TestMissionLogWriteDir(&edicts[1]);

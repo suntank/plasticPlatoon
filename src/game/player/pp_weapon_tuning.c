@@ -340,7 +340,7 @@ static const pp_weapon_params_t default_weapons[WEAP_PP_MAX] = {
 		.id = WEAP_PP_BAZOOKA,
 		.classname = "weapon_rocketlauncher",
 		.ui_name = "Bazooka",
-		.ammo_type = AMMO_ROCKETS,
+		.ammo_type = AMMO_PP_ROCKETS,
 		.ammo_per_shot = 1,
 		.fire_mode_type = FIRE_MODE_PROJECTILE,
 		.projectile = {
@@ -714,7 +714,7 @@ PP_Weapon_GetSpreadMultiplier(edict_t *ent, pp_weapon_id_t weapon_id)
 
 	ws = &ent->client->weapon_state;
 	is_crouched = (ent->client->ps.pmove.pm_flags & PMF_DUCKED) != 0;
-	is_ads = ws->ads_active;
+	is_ads = ws->ads_active && params->ads.enabled;
 
 	/* Base spread from weapon */
 	spread = params->hitscan.spread_base;
@@ -1119,7 +1119,7 @@ PP_ApplyFireModeOverrides(pp_hitscan_params_t *hitscan, json_value_t *fire_mode)
 
 	/* M60 special spread values */
 	val = JSON_GetMember(fire_mode, "spread_standing_hip");
-	if (val) hitscan->spread_base = PP_ClampFloat(JSON_GetFloat(val, hitscan->spread_base), 0.01f, 10.0f);
+	if (val) ; /* Handled in bracing */
 
 	val = JSON_GetMember(fire_mode, "spread_crouched_hip");
 	if (val) ; /* Handled in bracing */
@@ -1286,9 +1286,18 @@ PP_Weapon_LoadProfile(const char *profile_name)
 	};
 	const int search_template_count = (int)(sizeof(search_templates) / sizeof(search_templates[0]));
 
-	if (!profile_name || !profile_name[0])
+	if (!profile_name || !profile_name[0] || strstr(profile_name, ".."))
 	{
 		return false;
+	}
+
+	for (const char *p = profile_name; *p; p++)
+	{
+		if ((unsigned char)*p < 0x20 || (unsigned char)*p >= 0x7f ||
+			*p == '/' || *p == '\\' || *p == ':')
+		{
+			return false;
+		}
 	}
 
 	file_content = NULL;

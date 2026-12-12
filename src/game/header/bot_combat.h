@@ -20,6 +20,7 @@ float BotCombat_WeaponPreference(const edict_t *ent, const gitem_t *weapon);
 qboolean BotCombat_PrepareThrow(edict_t *ent, bot_combat_t *combat);
 gitem_t *BotCombat_Sniper(const edict_t *ent);
 void BotCombat_Observe(edict_t *ent, bot_combat_t *combat);
+void BotCombat_OnDamage(edict_t *ent, bot_combat_t *combat, edict_t *attacker);
 gitem_t *BotCombat_Select(edict_t *ent, const bot_combat_t *combat);
 void BotCombat_Equip(edict_t *ent, bot_combat_t *combat, gitem_t *weapon);
 void BotCombat_Run(edict_t *ent, bot_combat_t *combat, edict_t *perch);

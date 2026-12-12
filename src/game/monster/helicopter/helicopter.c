@@ -757,8 +757,11 @@ PP_HelicopterBoardingTarget(edict_t *pilot)
 	vec3_t eye;
 
 	if (!pilot->inuse || !pilot->client || pilot->client->tank || pilot->client->jeep ||
-		pilot->movetype != MOVETYPE_WALK || pilot->health <= 0 ||
+		(pilot->client->ps.pmove.pm_flags & PMF_ON_LADDER) ||
+		pilot->movetype != MOVETYPE_WALK || pilot->health <= 0 || pilot->deadflag ||
 		pilot->client->resp.spectator || pilot->client->coop_rescue.bleedout_frame ||
+		Coop_IsIncapacitated(pilot) || pilot->client->grenade_time ||
+		pilot->client->ps.stats[STAT_COOP_RESCUE] == COOP_RESCUE_IN_REACH ||
 		level.intermissiontime || PP_HelicopterForPilot(pilot))
 	{
 		return NULL;
@@ -852,6 +855,35 @@ helicopter_exit_point(edict_t *helicopter, edict_t *pilot, qboolean forced, vec3
 		{
 			VectorCopy(point, exitpoint);
 			return true;
+		}
+
+		VectorCopy(helicopter->s.origin, point);
+		point[2] += helicopter->mins[2] - maxs[2] - 4;
+		tr = gi.trace(helicopter->s.origin, mins, maxs, point, helicopter, MASK_PLAYERSOLID);
+		if (!tr.startsolid && tr.fraction == 1)
+		{
+			VectorCopy(point, exitpoint);
+			return true;
+		}
+
+		for (i = 0; i < sizeof(exit_yaws) / sizeof(exit_yaws[0]); i++)
+		{
+			angles[YAW] = helicopter->s.angles[YAW] + exit_yaws[i];
+			AngleVectors(angles, forward, NULL, NULL);
+			VectorMA(helicopter->s.origin, 88, forward, point);
+			tr = gi.trace(helicopter->s.origin, mins, maxs, point, helicopter, MASK_PLAYERSOLID);
+			if (tr.startsolid || tr.fraction < 1)
+			{
+				continue;
+			}
+			VectorCopy(point, below);
+			below[2] -= 40;
+			tr = gi.trace(point, mins, maxs, below, pilot, MASK_PLAYERSOLID);
+			if (!tr.startsolid)
+			{
+				VectorCopy(tr.endpos, exitpoint);
+				return true;
+			}
 		}
 
 		/* An emergency exit in a confined space can use the boarding position. */
@@ -952,6 +984,10 @@ helicopter_pilot_fire(edict_t *helicopter, const vec3_t viewangles, qboolean roc
 		gi.WriteShort(helicopter - g_edicts);
 		gi.WriteByte(flash);
 		gi.multicast(muzzle, MULTICAST_PVS);
+		if (pilot && pilot->client && pilot->client->spawn_protect_framenum)
+		{
+			pilot->client->spawn_protect_framenum = 0;
+		}
 	}
 }
 
@@ -1001,6 +1037,19 @@ PP_HelicopterThink(edict_t *self)
 	if (pilot && PP_HelicopterForPilot(pilot) != self)
 	{
 		helicopter_clear_pilot(self);
+		pilot = NULL;
+	}
+	if (pilot && (!pilot->inuse || !pilot->client ||
+		(!Coop_HasSavedBody(pilot) && (pilot->health <= 0 || pilot->deadflag))))
+	{
+		if (pilot->inuse && pilot->client)
+		{
+			PP_HelicopterExit(pilot, true);
+		}
+		else
+		{
+			helicopter_clear_pilot(self);
+		}
 		pilot = NULL;
 	}
 	/* A saved co-op pilot slot can be reserved while its player reconnects. */
@@ -1066,6 +1115,8 @@ PP_HelicopterDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 {
 	if (self->activator)
 	{
+		self->svflags |= SVF_DEADMONSTER;
+		gi.linkentity(self);
 		PP_HelicopterExit(self->activator, true);
 	}
 	plastic_helicopter_die(self, inflictor, attacker, damage, point);

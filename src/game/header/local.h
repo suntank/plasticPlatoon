@@ -666,6 +666,7 @@ float Bot_MovementSpeed(const edict_t *ent);
 qboolean Bot_CanFire(edict_t *ent);
 void Bot_ResetLevel(void);
 void Bot_ClientRemoved(edict_t *ent);
+void Bot_OnDamage(edict_t *self, edict_t *attacker);
 void Bot_PickupTouch(edict_t *item, edict_t *bot, qboolean taken);
 void Bot_CombatDamage(edict_t *bot, edict_t *victim, int mod, int damage);
 void Bot_ServerCommand(const char *command);
@@ -870,6 +871,8 @@ void fire_grenade2(edict_t *self, vec3_t start, vec3_t aimdir, int damage,
 qboolean fire_proximity_mine(edict_t *self, vec3_t start, vec3_t aimdir,
 		const pp_throwable_params_t *params, int damage);
 void PP_RemoveOwnedMines(edict_t *owner);
+void PP_ClearOwnedMortars(edict_t *owner);
+void G_ClearHeatSpots(void);
 void fire_mortar(edict_t *self, vec3_t start, vec3_t eye, vec3_t aimdir,
 		int damage, float damage_radius);
 void Mortar_FindTarget(edict_t *self, vec3_t eye, vec3_t aimdir, vec3_t target);
@@ -974,6 +977,8 @@ void MissionLog_Event(const char *event, const edict_t *player, const char *deta
 void MatchLog_Damage(const edict_t *victim, const edict_t *attacker, int damage);
 void MatchLog_Kill(const edict_t *victim, const edict_t *attacker, int mod);
 void MatchLog_MatchEnd(void);
+void MatchLog_Reset(void);
+void MatchLog_ResetPlayer(const edict_t *ent);
 int Ammo_Cap(const gclient_t *client, const gitem_t *item);
 
 /* player/pp_feedback.c */
@@ -1010,6 +1015,8 @@ int QM_ArmorCap(const gclient_t *client);
 int QM_ArmorPoints(edict_t *ent);
 void QM_AddArmor(edict_t *ent, int amount);
 void QM_ClampStock(edict_t *ent);
+void QM_SyncCampaignMaxHealth(edict_t *ent, qboolean respawned);
+qboolean Coop_WaitPlayer(edict_t *ent);
 
 /* g_pweapon.c */
 void PlayerNoise(edict_t *who, vec3_t where, int type);
@@ -1288,6 +1295,7 @@ struct gclient_s
 
 	/* Transient combat feedback (player/pp_feedback.c); never saved. */
 	pp_feedback_t feedback;
+	int life_id;
 };
 
 struct edict_s

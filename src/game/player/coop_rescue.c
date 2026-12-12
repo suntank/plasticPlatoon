@@ -109,7 +109,7 @@ Coop_DownPlayer(edict_t *ent)
 	ent->velocity[0] = ent->velocity[1] = 0;
 	ent->maxs[2] = 4;
 	ent->viewheight = -2;
-	client->ps.pmove.pm_flags &= ~PMF_TIME_WATERJUMP;
+	client->ps.pmove.pm_flags &= ~(PMF_TIME_WATERJUMP | PMF_ON_LADDER);
 	client->ps.pmove.pm_flags |= PMF_COOP_DOWNED | PMF_DUCKED;
 	client->ps.gunindex = 0;
 	client->weapon_sound = 0;
@@ -205,6 +205,21 @@ StartWaiting(edict_t *ent)
 	client->ps.pmove.pm_flags = PMF_NO_PREDICTION;
 	client->ps.pmove.pm_time = 0;
 	gi.linkentity(ent);
+}
+
+qboolean
+Coop_WaitPlayer(edict_t *ent)
+{
+	if (!ent || !ent->client || !Coop_RescueActive() || level.intermissiontime ||
+		!SquadMember(ent) || ent->client->resp.spectator)
+	{
+		return false;
+	}
+
+	ent->health = 0;
+	ent->client->ps.pmove.pm_flags &= ~PMF_ON_LADDER;
+	StartWaiting(ent);
+	return true;
 }
 
 static void

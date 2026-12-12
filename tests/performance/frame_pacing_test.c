@@ -32,6 +32,7 @@ int CL_PerfEnabled(void) { return 0; }
 static int server_state;
 static float sv_fps;
 int Com_ServerState(void) { return server_state; }
+int SV_FPS(void) { return sv_fps >= 40 ? 40 : (sv_fps >= 20 ? 20 : 10); }
 float Cvar_VariableValue(const char *name) { return strcmp(name, "sv_fps") ? 0 : sv_fps; }
 void Com_Printf(const char *fmt, ...) { (void)fmt; }
 void Cvar_SetValue(const char *name, float value)

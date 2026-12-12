@@ -695,7 +695,7 @@ SV_RateDrop(client_t *c)
 	total = 0;
 
 	/* the last second's snapshots */
-	for (i = 0; i < SV_ClientSnapshotsPerSecond(c); i++)
+	for (i = 1; i <= SV_ClientSnapshotsPerSecond(c); i++)
 	{
 		total += c->message_size[(SV_ClientFrame(c) - i + RATE_MESSAGES) % RATE_MESSAGES];
 	}

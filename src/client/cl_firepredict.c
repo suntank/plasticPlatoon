@@ -67,7 +67,8 @@ static struct
 {
 	qboolean active;
 	qboolean server_started; /* the server has left ready for this shot */
-	int server_done_frame;   /* server frame that was ready again, 0 = not yet */
+	qboolean has_server_done;
+	int server_done_time;    /* servertime when ready returned */
 	int gun;
 	int start_time;
 	int idle_frame;          /* gun frame shown before the press */
@@ -202,7 +203,7 @@ LearnGunFrames(const player_state_t *ps, qboolean ready)
 	{
 		int offset = cl.frame.servertime - rec.start_time;
 
-		if (!consecutive || gun != rec.gun || offset > 3000)
+		if (!consecutive || gun != rec.gun || offset < 0 || offset > 3000)
 		{
 			rec.active = false;
 		}
@@ -273,9 +274,10 @@ FollowGunPlay(const player_state_t *ps, qboolean ready)
 			play.active = false;
 		}
 	}
-	else if (ready && !play.server_done_frame)
+	else if (ready && !play.has_server_done)
 	{
-		play.server_done_frame = cl.frame.serverframe;
+		play.has_server_done = true;
+		play.server_done_time = cl.frame.servertime;
 	}
 }
 
@@ -344,11 +346,13 @@ CL_FirePredict_Press(void)
 
 	if (cl_predict_gun && cl_predict_gun->value && learned_seq[gun].len)
 	{
+		int prev_idle = (play.active && play.gun == gun) ? play.idle_frame : ps->gunframe;
+
 		memset(&play, 0, sizeof(play));
 		play.active = true;
 		play.gun = gun;
 		play.start_time = cls.realtime;
-		play.idle_frame = ps->gunframe;
+		play.idle_frame = prev_idle;
 		play.press_sequence = cls.netchan.outgoing_sequence;
 		play.seq = learned_seq[gun];
 	}
@@ -393,7 +397,7 @@ CL_FirePredict_GunFrame(int gunindex, int *frame, int *oldframe, float *lerp)
 	 * arrived. */
 	cmd = &cl.cmds[(cls.netchan.outgoing_sequence - 1) & (CMD_BACKUP - 1)];
 	if ((cmd->buttons & BUTTON_ATTACK) ||
-		(play.server_done_frame && cl.frame.serverframe > play.server_done_frame))
+		(play.has_server_done && cl.frame.servertime >= play.server_done_time + GUN_STEP_MS))
 	{
 		play.active = false;
 		return false;

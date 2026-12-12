@@ -121,15 +121,36 @@ UpdateChaseCam(edict_t *ent)
 
 		if (ent->client->chase_target == old)
 		{
+			player_state_t *v = &ent->client->ps;
+			float base_fov = 90.0f;
+
+			if (!deathmatch->value || !((int)dmflags->value & DF_FIXED_FOV))
+			{
+				float fov = (float)strtol(Info_ValueForKey(ent->client->pers.userinfo, "fov"), NULL, 10);
+				if (fov >= 1.0f)
+				{
+					base_fov = Q_min(fov, 160.0f);
+				}
+			}
+
 			ent->client->chase_target = NULL;
+			ent->client->chase_first_person = false;
 			if (!ent->client->coop_rescue.awaiting_redeploy)
 			{
-				ent->client->ps.pmove.pm_flags &= ~PMF_NO_PREDICTION;
-				ent->client->ps.pmove.pm_type = PM_SPECTATOR;
+				v->pmove.pm_flags &= ~PMF_NO_PREDICTION;
+				v->pmove.pm_type = PM_SPECTATOR;
 			}
 			if (deathmatch->value)
 			{
-				ent->client->ps.gunindex = 0;
+				VectorClear(v->viewoffset);
+				VectorClear(v->kick_angles);
+				VectorClear(v->gunoffset);
+				VectorClear(v->gunangles);
+				memset(v->blend, 0, sizeof(v->blend));
+				v->rdflags &= ~(RDF_UNDERWATER | RDF_IRGOGGLES | RDF_UVGOGGLES);
+				v->gunindex = 0;
+				v->gunframe = 0;
+				v->fov = base_fov;
 				G_SetSpectatorStats(ent);
 			}
 			return;
@@ -213,8 +234,26 @@ UpdateChaseCam(edict_t *ent)
 		}
 		else
 		{
+			float base_fov = 90.0f;
+
+			if (!((int)dmflags->value & DF_FIXED_FOV))
+			{
+				float fov = (float)strtol(Info_ValueForKey(ent->client->pers.userinfo, "fov"), NULL, 10);
+				if (fov >= 1.0f)
+				{
+					base_fov = Q_min(fov, 160.0f);
+				}
+			}
+
 			VectorClear(view->viewoffset);
+			VectorClear(view->kick_angles);
+			VectorClear(view->gunoffset);
+			VectorClear(view->gunangles);
+			memset(view->blend, 0, sizeof(view->blend));
+			view->rdflags &= ~(RDF_UNDERWATER | RDF_IRGOGGLES | RDF_UVGOGGLES);
 			view->gunindex = 0;
+			view->gunframe = 0;
+			view->fov = base_fov;
 		}
 	}
 	gi.linkentity(ent);

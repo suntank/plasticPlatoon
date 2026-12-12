@@ -375,6 +375,8 @@ gotnewcl:
 
 	/* parse some info from the info strings */
 	Q_strlcpy(newcl->userinfo, userinfo, sizeof(newcl->userinfo));
+	Netchan_Setup(NS_SERVER, &newcl->netchan, adr, qport);
+	SV_RestoreTeamHistory(newcl);
 	SV_UserinfoChanged(newcl);
 
 	/* send the connect packet to the client */
@@ -386,8 +388,6 @@ gotnewcl:
 	{
 		Netchan_OutOfBandPrint(NS_SERVER, adr, "client_connect");
 	}
-
-	Netchan_Setup(NS_SERVER, &newcl->netchan, adr, qport);
 
 	newcl->state = cs_connected;
 
@@ -461,6 +461,94 @@ SVC_RemoteCommand(void)
 }
 
 /*
+ * Per-source token bucket for connectionless packets to mitigate
+ * reflection/amplification, challenge/connect floods, and log spam.
+ */
+#define CONLESS_BUCKET_COUNT 32
+#define CONLESS_BUCKET_CAP 4000
+
+typedef struct
+{
+	netadr_t adr;
+	int last_ms;
+	int tokens;
+	qboolean used;
+} conless_bucket_t;
+
+static qboolean
+SV_AllowConnectionless(netadr_t from, int cost)
+{
+	static conless_bucket_t buckets[CONLESS_BUCKET_COUNT];
+	int now;
+	int free_slot = -1;
+	int oldest = 0;
+	unsigned int oldest_age = 0;
+	conless_bucket_t *slot = NULL;
+
+	if (from.type == NA_LOOPBACK)
+	{
+		return true;
+	}
+
+	now = Sys_Milliseconds();
+
+	for (int i = 0; i < CONLESS_BUCKET_COUNT; i++)
+	{
+		if (buckets[i].used && NET_CompareBaseAdr(buckets[i].adr, from))
+		{
+			slot = &buckets[i];
+			break;
+		}
+		if (!buckets[i].used)
+		{
+			if (free_slot < 0)
+			{
+				free_slot = i;
+			}
+		}
+		else
+		{
+			unsigned int age = (unsigned int)(now - buckets[i].last_ms);
+			if (age >= oldest_age)
+			{
+				oldest_age = age;
+				oldest = i;
+			}
+		}
+	}
+
+	if (!slot)
+	{
+		slot = &buckets[free_slot >= 0 ? free_slot : oldest];
+		slot->used = true;
+		slot->adr = from;
+		slot->last_ms = now;
+		slot->tokens = CONLESS_BUCKET_CAP;
+	}
+	else
+	{
+		unsigned int elapsed = (unsigned int)(now - slot->last_ms);
+		if (elapsed > (unsigned int)CONLESS_BUCKET_CAP)
+		{
+			slot->tokens = CONLESS_BUCKET_CAP;
+		}
+		else
+		{
+			slot->tokens = Q_min(CONLESS_BUCKET_CAP, slot->tokens + (int)elapsed);
+		}
+		slot->last_ms = now;
+	}
+
+	if (slot->tokens < cost)
+	{
+		return false;
+	}
+
+	slot->tokens -= cost;
+	return true;
+}
+
+/*
  * A connectionless packet has four leading 0xff
  * characters to distinguish it from a game channel.
  * Clients that are in the game can still send
@@ -484,27 +572,45 @@ SV_ConnectionlessPacket(void)
 
 	if (!strcmp(c, "ping"))
 	{
-		SVC_Ping();
+		if (SV_AllowConnectionless(net_from, 250))
+		{
+			SVC_Ping();
+		}
 	}
 	else if (!strcmp(c, "ack"))
 	{
-		SVC_Ack();
+		if (SV_AllowConnectionless(net_from, 250))
+		{
+			SVC_Ack();
+		}
 	}
 	else if (!strcmp(c, "status"))
 	{
-		SVC_Status();
+		if (SV_AllowConnectionless(net_from, 1000))
+		{
+			SVC_Status();
+		}
 	}
 	else if (!strcmp(c, "info"))
 	{
-		SVC_Info();
+		if (SV_AllowConnectionless(net_from, 1000))
+		{
+			SVC_Info();
+		}
 	}
 	else if (!strcmp(c, "getchallenge"))
 	{
-		SVC_GetChallenge();
+		if (SV_AllowConnectionless(net_from, 250))
+		{
+			SVC_GetChallenge();
+		}
 	}
 	else if (!strcmp(c, "connect"))
 	{
-		SVC_DirectConnect();
+		if (SV_AllowConnectionless(net_from, 250))
+		{
+			SVC_DirectConnect();
+		}
 	}
 	else if (!strcmp(c, "rcon"))
 	{
@@ -512,8 +618,11 @@ SV_ConnectionlessPacket(void)
 	}
 	else
 	{
-		Com_Printf("bad connectionless packet from %s:\n%s\n",
-				NET_AdrToString(net_from), s);
+		if (SV_AllowConnectionless(net_from, 1000))
+		{
+			Com_Printf("bad connectionless packet from %s:\n%s\n",
+					NET_AdrToString(net_from), s);
+		}
 	}
 }
 

@@ -32,6 +32,7 @@ typedef struct
 {
 	qboolean valid;
 	vec3_t origin, mins, maxs;
+	int life_id;
 } lag_sample_t;
 
 typedef struct
@@ -114,6 +115,7 @@ LagComp_Store(void)
 			VectorCopy(ent->s.origin, sample->origin);
 			VectorCopy(ent->mins, sample->mins);
 			VectorCopy(ent->maxs, sample->maxs);
+			sample->life_id = ent->client->life_id;
 		}
 	}
 }
@@ -183,14 +185,24 @@ LagComp_Relink(edict_t *ent)
 qboolean
 LagComp_Begin(const edict_t *shooter, float back)
 {
-	float at = g_physframe - back;
-	int before = (int)floorf(at);
-	float frac = at - before;
-	const lag_frame_t *older = LagComp_Frame(before);
-	const lag_frame_t *newer = LagComp_Frame(before + 1);
+	float at, frac;
+	int before;
+	const lag_frame_t *older;
+	const lag_frame_t *newer;
 	int i;
 
-	if (saved_count || back <= 0.01f || (!older && !newer))
+	if (back > (float)(LAG_HISTORY - 2))
+	{
+		back = (float)(LAG_HISTORY - 2);
+	}
+	at = g_physframe - back;
+	before = (int)floorf(at);
+	frac = at - before;
+	older = LagComp_Frame(before);
+	newer = LagComp_Frame(before + 1);
+
+	if (saved_count || back <= 0.01f ||
+		(!older && !newer && before + 1 != g_physframe))
 	{
 		return false;
 	}
@@ -198,12 +210,34 @@ LagComp_Begin(const edict_t *shooter, float back)
 	for (i = 0; i < LagComp_Players(); i++)
 	{
 		edict_t *ent = &g_edicts[i + 1];
+		lag_sample_t live_sample;
 		const lag_sample_t *from = older && older->player[i].valid ? &older->player[i] : NULL;
 		const lag_sample_t *to = newer && newer->player[i].valid ? &newer->player[i] : NULL;
 		lag_saved_t *keep;
 		vec3_t delta;
 
-		if (ent == shooter || !LagComp_Rewindable(ent) || (!from && !to))
+		if (ent == shooter || !LagComp_Rewindable(ent))
+		{
+			continue;
+		}
+		if (!to && before + 1 == g_physframe)
+		{
+			live_sample.valid = true;
+			VectorCopy(ent->s.origin, live_sample.origin);
+			VectorCopy(ent->mins, live_sample.mins);
+			VectorCopy(ent->maxs, live_sample.maxs);
+			live_sample.life_id = ent->client->life_id;
+			to = &live_sample;
+		}
+		if (from && from->life_id != ent->client->life_id)
+		{
+			from = NULL;
+		}
+		if (to && to->life_id != ent->client->life_id)
+		{
+			to = NULL;
+		}
+		if (!from && !to)
 		{
 			continue;
 		}

@@ -2214,7 +2214,18 @@ CL_ScopeWanted(const player_state_t *ps)
 		return ps->stats[STAT_SPECTATOR] == SPECTATOR_FIRST_PERSON_ADS;
 	}
 
-	return ps->pmove.pm_type < PM_DEAD && CL_IsADSHeld();
+	return ps->pmove.pm_type == PM_NORMAL &&
+		!CL_IsKnifeEquipped(ps) &&
+		PP_DetectWeaponType(ps) != PP_WEAPON_FLAMETHROWER &&
+		CL_IsADSHeld();
+}
+
+void
+CL_ResetScopeState(void)
+{
+	memset(&pp_scope, 0, sizeof(pp_scope));
+	pp_scoped_fov = 0.0f;
+	pp_plain_fov = 0.0f;
 }
 
 /* The sniper's chosen step, kept in the cl_scope_level setting. */

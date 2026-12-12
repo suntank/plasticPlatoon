@@ -244,6 +244,39 @@ int main(void)
 	g_frametime = FRAMETIME;
 	snapshot_frames = 1;
 
+	/* Respawning increments life_id, so samples from an earlier life never rewind the player. */
+	setup();
+	entities[3].health = 0;
+	clients[1].life_id = 1;
+	g_physframe = 2;
+	VectorSet(entities[2].s.origin, 10, 0, 0);
+	LagComp_Store();
+	g_physframe = 3;
+	VectorSet(entities[2].s.origin, 50, 0, 0);
+	LagComp_Store();
+	g_physframe = 4;
+	clients[1].life_id = 2;
+	VectorSet(entities[2].s.origin, 800, 0, 0);
+	LagComp_Store();
+	assert(!LagComp_Begin(&entities[1], 1.5f)); /* frame 2.5 had life_id 1 != 2 */
+	assert(entities[2].s.origin[0] == 800.0f);
+
+	/* Rewinds larger than LAG_HISTORY - 2 clamp instead of reading overwritten circular slots. */
+	setup();
+	run_frames(LAG_HISTORY);
+	assert(LagComp_Begin(&entities[1], (float)LAG_HISTORY + 10.0f));
+	assert(entities[2].s.origin[0] == 32.0f * (LAG_HISTORY - (LAG_HISTORY - 2)));
+	LagComp_End();
+
+	/* Blending between the previous stored frame and current live state when before + 1 == g_physframe. */
+	setup();
+	run_frames(4);
+	g_physframe = 5;
+	VectorSet(entities[2].s.origin, 32.0f * 5, 0, 0);
+	assert(LagComp_Begin(&entities[1], 0.5f));
+	assert(fabsf(entities[2].s.origin[0] - 32.0f * 4.5f) < 0.01f);
+	LagComp_End();
+
 	puts("lagcomp tests passed");
 	return 0;
 }

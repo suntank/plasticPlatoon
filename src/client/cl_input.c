@@ -41,6 +41,7 @@ static cvar_t *cl_scope_wheel;
 static cvar_t *cl_ads_toggle;
 static qboolean ads_latched;  /* aim is on by toggle, not by a key held */
 static int ads_latched_gun;   /* the weapon it was switched on for */
+static int ads_release_key = -1; /* key code toggling off, ignores repeats until released */
 static cvar_t *cl_gamebird_autolevel;
 static cvar_t *cl_gamebird_autolevel_time;
 static cvar_t *cl_ladder_tilt;
@@ -426,23 +427,27 @@ IN_ADSDown(void)
 	if (!IN_ADSToggleMode())
 	{
 		ads_latched = false; /* a latch from before the setting changed is held now */
+		ads_release_key = -1;
 		KeyDown(&in_ads);
 		return;
 	}
 
 	c = Cmd_Argv(1);
 	k = c[0] ? (int)strtol(c, (char **)NULL, 10) : -1;
-	if (k == in_ads.down[0] || k == in_ads.down[1])
+	if (k == in_ads.down[0] || k == in_ads.down[1] ||
+		(k != -1 && k == ads_release_key))
 	{
 		return; /* repeating key */
 	}
 
 	if (ads_latched)
 	{
+		ads_release_key = k;
 		IN_ADSRelease();
 		return;
 	}
 
+	ads_release_key = -1;
 	KeyDown(&in_ads);
 	if (in_ads.state & 1)
 	{
@@ -454,6 +459,14 @@ IN_ADSDown(void)
 static void
 IN_ADSUp(void)
 {
+	const char *c = Cmd_Argv(1);
+	int k = c[0] ? (int)strtol(c, (char **)NULL, 10) : -1;
+
+	if (k == -1 || k == ads_release_key)
+	{
+		ads_release_key = -1;
+	}
+
 	if (ads_latched && IN_ADSToggleMode())
 	{
 		/* The release only ends the key; the aim stays on. */
@@ -468,6 +481,13 @@ IN_ADSUp(void)
 	}
 }
 
+void
+IN_ResetADSState(void)
+{
+	IN_ADSRelease();
+	ads_release_key = -1;
+}
+
 /* Once a frame: a toggled aim does not outlive what it was for. */
 static void
 CL_ADSToggleCheck(void)
@@ -478,7 +498,7 @@ CL_ADSToggleCheck(void)
 	}
 
 	if (!IN_ADSToggleMode() || cls.state != ca_active || cls.key_dest != key_game ||
-		!CL_IsADSHeld() || cl.frame.playerstate.pmove.pm_type >= PM_DEAD ||
+		!CL_IsADSHeld() || cl.frame.playerstate.pmove.pm_type != PM_NORMAL ||
 		cl.frame.playerstate.gunindex != ads_latched_gun)
 	{
 		IN_ADSRelease();

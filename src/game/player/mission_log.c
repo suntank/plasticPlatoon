@@ -92,7 +92,17 @@ MissionLog_Write(const char *event, const edict_t *ent, const char *format, ...)
 	fprintf(f, "%s map=%s t=%.1f event=%s", stamp, level.mapname, level.time, event);
 	if (ent && ent->client)
 	{
-		fprintf(f, " player=\"%s\" pos=%d,%d,%d", ent->client->pers.netname,
+		char safe_name[sizeof(ent->client->pers.netname)];
+		const char *in = ent->client->pers.netname;
+		size_t i;
+
+		for (i = 0; *in && i < sizeof(safe_name) - 1; in++)
+		{
+			unsigned char c = (unsigned char)*in;
+			safe_name[i++] = (c < ' ' || c > 0x7E || c == '"' || c == '\\') ? '?' : (char)c;
+		}
+		safe_name[i] = '\0';
+		fprintf(f, " player=\"%s\" pos=%d,%d,%d", safe_name,
 			(int)ent->s.origin[0], (int)ent->s.origin[1], (int)ent->s.origin[2]);
 	}
 	if (extra[0])
@@ -248,7 +258,8 @@ MatchLog_Name(const edict_t *ent)
 
 	for (i = 0; *in && i < sizeof(names[0]) - 1; in++)
 	{
-		out[i++] = ((unsigned char)*in < ' ' || *in == '"' || *in == '\\') ? '?' : *in;
+		unsigned char c = (unsigned char)*in;
+		out[i++] = (c < ' ' || c > 0x7E || c == '"' || c == '\\') ? '?' : (char)c;
 	}
 	out[i] = '\0';
 
@@ -342,4 +353,27 @@ MatchLog_MatchEnd(void)
 		MatchLog_Write("team_score", "green=%d red=%d", DM_TeamScore(PP_TEAM_GREEN), DM_TeamScore(PP_TEAM_RED));
 	}
 	memset(match_fire, 0, sizeof(match_fire));
+}
+
+void
+MatchLog_Reset(void)
+{
+	memset(match_fire, 0, sizeof(match_fire));
+}
+
+void
+MatchLog_ResetPlayer(const edict_t *ent)
+{
+	int index;
+
+	if (!ent || !g_edicts)
+	{
+		return;
+	}
+
+	index = (int)(ent - g_edicts) - 1;
+	if (index >= 0 && index < MAX_CLIENTS)
+	{
+		memset(&match_fire[index], 0, sizeof(match_fire[index]));
+	}
 }

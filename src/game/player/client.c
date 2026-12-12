@@ -693,7 +693,9 @@ TossClientWeapon(edict_t *self)
 		item = NULL;
 	}
 
-	if (item && item->classname && (Q_stricmp(item->classname, "weapon_blaster") == 0))
+	if (item && item->classname &&
+		(Q_stricmp(item->classname, "weapon_blaster") == 0 ||
+			Q_stricmp(item->classname, "weapon_knife") == 0))
 	{
 		item = NULL;
 	}
@@ -801,8 +803,13 @@ player_die(edict_t *self, edict_t *inflictor, edict_t *attacker,
 	PP_Tank_ReleaseDriver(self);
 	PP_Jeep_ReleaseDriver(self);
 	PP_HelicopterExit(self, true);
+	self->client->ps.pmove.pm_flags &= ~PMF_ON_LADDER;
 	int mod = meansOfDeath & ~MOD_FRIENDLY_FIRE;
 	if (mod != MOD_TANK_DESTROYED && mod != MOD_JEEP_DESTROYED && Coop_DownPlayer(self))
+	{
+		return;
+	}
+	if ((mod == MOD_TANK_DESTROYED || mod == MOD_JEEP_DESTROYED) && Coop_WaitPlayer(self))
 	{
 		return;
 	}
@@ -1635,6 +1642,8 @@ spectator_respawn(edict_t *ent)
 	ent->client->deathmatch_round.streak = 0;
 
 	ent->svflags &= ~SVF_NOCLIENT;
+	PP_RemoveOwnedMines(ent);
+	PP_ClearOwnedMortars(ent);
 	PutClientInServer(ent);
 
 	/* add a teleportation effect */
@@ -1744,7 +1753,9 @@ PutClientAtSpawn(edict_t *ent, const vec3_t origin, const vec3_t angles)
 	deathmatch_round_t deathmatch_round;
 	pp_ammo_id_t selected_throwable;
 	unsigned int tips_seen;
+	int life_id;
 	qboolean recovering = Coop_IsIncapacitated(ent);
+	qboolean reset_pers;
 
 	PP_Tank_ReleaseDriver(ent);
 	PP_Jeep_ReleaseDriver(ent);
@@ -1767,6 +1778,7 @@ PutClientAtSpawn(edict_t *ent, const vec3_t origin, const vec3_t angles)
 
 	index = ent - g_edicts - 1;
 	client = ent->client;
+	life_id = client->life_id + 1;
 	progress = client->quartermaster.progress;
 	deathmatch_round = client->deathmatch_round;
 
@@ -1812,12 +1824,16 @@ PutClientAtSpawn(edict_t *ent, const vec3_t origin, const vec3_t angles)
 	saved = client->pers;
 	selected_throwable = client->weapon_state.selected_throwable;
 	tips_seen = client->tips_seen;
+	int prev_buttons = client->buttons;
 	memset(client, 0, sizeof(*client));
 	client->pers = saved;
 	client->weapon_state.selected_throwable = selected_throwable;
 	client->tips_seen = tips_seen;
+	client->life_id = life_id;
+	client->buttons = prev_buttons;
 
-	if (client->pers.health <= 0)
+	reset_pers = (client->pers.health <= 0);
+	if (reset_pers)
 	{
 		InitClientPersistant(client);
 	}
@@ -1831,6 +1847,10 @@ PutClientAtSpawn(edict_t *ent, const vec3_t origin, const vec3_t angles)
 	if (deathmatch->value)
 	{
 		QM_ApplyDeathmatchUpgrades(ent);
+	}
+	else
+	{
+		QM_SyncCampaignMaxHealth(ent, reset_pers);
 	}
 
 	/* clear entity values */
@@ -2155,7 +2175,7 @@ PP_MakeNameUnique(edict_t *ent)
 
 	for (src = dst = name; *src; src++)
 	{
-		if ((unsigned char)*src >= ' ' && *src != 127)
+		if ((unsigned char)*src >= ' ' && (unsigned char)*src < 127)
 		{
 			*dst++ = *src;
 		}
@@ -2231,6 +2251,7 @@ ClientUserinfoChanged(edict_t *ent, char *userinfo)
 	if (!(ent->svflags & SVF_BOT))
 	{
 		PP_MakeNameUnique(ent);
+		Info_SetValueForKey(userinfo, "name", ent->client->pers.netname);
 	}
 
 	/* set spectator */
@@ -2285,7 +2306,43 @@ ClientUserinfoChanged(edict_t *ent, char *userinfo)
 	ent->client->pers.hand = RIGHT_HANDED;
 
 	/* save off the userinfo in case we want to check something later */
-	Q_strlcpy(ent->client->pers.userinfo, userinfo, sizeof(ent->client->pers.userinfo));
+	{
+		pp_team_t old_team = PP_TEAM_AUTO;
+		pp_team_t new_team = PP_TEAM_AUTO;
+		qboolean live_team_switch = false;
+
+		if (ent->client->pers.connected && DM_IsTeamMatch() &&
+			!ent->client->pers.spectator && !ent->client->resp.spectator &&
+			!(ent->svflags & SVF_BOT) &&
+			ent->inuse && ent->health > 0 && !ent->deadflag && ent->solid != SOLID_NOT)
+		{
+			const char *old_skin = Info_ValueForKey(ent->client->pers.userinfo, "skin");
+			const char *old_color = old_skin ? strchr(old_skin, '/') : NULL;
+			const char *new_color = s ? strchr(s, '/') : NULL;
+
+			if (old_color)
+			{
+				old_team = PP_TeamFromColor(old_color + 1);
+			}
+			if (new_color)
+			{
+				new_team = PP_TeamFromColor(new_color + 1);
+			}
+			live_team_switch = (old_team != PP_TEAM_AUTO && new_team != PP_TEAM_AUTO &&
+				old_team != new_team);
+		}
+
+		Q_strlcpy(ent->client->pers.userinfo, userinfo, sizeof(ent->client->pers.userinfo));
+
+		if (live_team_switch)
+		{
+			gi.bprintf(PRINT_HIGH, "%s switched teams and respawned\n",
+				ent->client->pers.netname);
+			PP_RemoveOwnedMines(ent);
+			PP_ClearOwnedMortars(ent);
+			PutClientInServer(ent);
+		}
+	}
 }
 
 /*
@@ -2375,6 +2432,7 @@ ClientConnect(edict_t *ent, char *userinfo)
 			InitClientPersistant(ent->client);
 		}
 		InitClientResp(ent->client);
+		ent->client->life_id++;
 	}
 
 	ClientUserinfoChanged(ent, userinfo);
@@ -2425,7 +2483,9 @@ ClientDisconnect(edict_t *ent)
 		SavePlayerData(ent);
 	}
 	PP_RemoveOwnedMines(ent);
+	PP_ClearOwnedMortars(ent);
 	PP_ClearMountedRocketCredit(ent);
+	MatchLog_ResetPlayer(ent);
 
 	/* send effect */
 	gi.WriteByte(svc_muzzleflash);
@@ -2543,7 +2603,23 @@ ClientUpdateWeaponFov(gclient_t *client)
 		}
 	}
 
-	client->weapon_state.ads_active = (client->buttons & BUTTON_ADS) && weapon != WEAP_KNIFE;
+	qboolean ads_allowed = (weapon != WEAP_KNIFE);
+
+	if (ads_allowed)
+	{
+		pp_weapon_id_t weap_id = PP_Weapon_FromQ2Weapon(weapon);
+
+		if (weap_id != WEAP_PP_NONE)
+		{
+			const pp_weapon_params_t *params = PP_Weapon_GetParams(weap_id);
+
+			if (params && !params->ads.enabled)
+			{
+				ads_allowed = false;
+			}
+		}
+	}
+	client->weapon_state.ads_active = (client->buttons & BUTTON_ADS) && ads_allowed;
 
 	/* Always the plain fov. The client zooms on its own the moment the aim key
 	 * goes down (src/client/input/header/scope.h); a zoom set here would only
@@ -2559,6 +2635,8 @@ PP_HelicopterEnterPlayer(edict_t *pilot, edict_t *helicopter)
 
 	Coop_InterruptRevive(pilot);
 	client->coop_rescue.last_use_frame = 0;
+	client->grenade_time = 0;
+	client->grenade_blew_up = false;
 	PP_AimAssist_ResetClient(pilot);
 	client->showinventory = client->showscores = client->showhelp = false;
 	client->weapon_thunk = false;
@@ -2630,6 +2708,7 @@ PP_HelicopterRestorePlayer(edict_t *pilot, const vec3_t exitpoint)
 	if (pilot->inuse)
 	{
 		gi.linkentity(pilot);
+		G_TouchTriggers(pilot);
 	}
 }
 
@@ -2958,7 +3037,7 @@ ClientThink(edict_t *ent, usercmd_t *ucmd)
 		if (weap_id != WEAP_PP_NONE && weap_id != WEAP_PP_SMG &&
 			weap_id != WEAP_PP_THUNDERHEAD)
 		{
-			PP_Weapon_UpdateBloom(ent, weap_id, FRAMETIME);
+			PP_Weapon_UpdateBloom(ent, weap_id, Q_clamp(ucmd->msec * 0.001f, 0.0f, 0.2f));
 		}
 	}
 
@@ -2966,7 +3045,7 @@ ClientThink(edict_t *ent, usercmd_t *ucmd)
 	   on for monster sighting AI */
 	ent->light_level = ucmd->lightlevel;
 
-	if ((ucmd->buttons & BUTTON_ATTACK) && client->spawn_protect_framenum)
+	if ((client->latched_buttons & BUTTON_ATTACK) && client->spawn_protect_framenum)
 	{
 		client->spawn_protect_framenum = 0;
 	}

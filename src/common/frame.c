@@ -619,9 +619,9 @@ Qcommon_Frame(int usec)
 
 	/* A local server runs a frame only on packet frames: never fewer of
 	   them than its own frame rate (sv_fps 40 in deathmatch). */
-	if (Com_ServerState() && (pfps > 0) && (pfps < (int)Cvar_VariableValue("sv_fps")))
+	if (Com_ServerState() && (pfps > 0) && (pfps < SV_FPS()))
 	{
-		pfps = (int)Cvar_VariableValue("sv_fps");
+		pfps = SV_FPS();
 	}
 
 	// Calculate timings.
@@ -787,9 +787,9 @@ Qcommon_Frame(int usec)
 
 	/* cl_maxfps is an archived client cvar; a config shared with a client
 	   that lowered it must not hold the server below its own frame rate. */
-	if ((pfps > 0) && (pfps < (int)Cvar_VariableValue("sv_fps")))
+	if ((pfps > 0) && (pfps < SV_FPS()))
 	{
-		pfps = (int)Cvar_VariableValue("sv_fps");
+		pfps = SV_FPS();
 	}
 
 

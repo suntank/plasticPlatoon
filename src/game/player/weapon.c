@@ -804,6 +804,7 @@ Weapon_Generic(edict_t *ent, int FRAME_ACTIVATE_LAST, int FRAME_FIRE_LAST,
 			{
 				ent->client->ps.gunframe = FRAME_FIRE_FIRST;
 				ent->client->weaponstate = WEAPON_FIRING;
+				ent->client->spawn_protect_framenum = 0;
 
 				Weapon_AttackAnimation(ent);
 			}
@@ -1600,6 +1601,11 @@ Weapon_HyperBlaster_Fire(edict_t *ent)
 			if (ent->client->weapon_state.ads_active)
 			{
 				flame_speed = (int)(flame_speed * 1.5f);
+			}
+
+			if (is_quad)
+			{
+				damage *= 4;
 			}
 
 			fire_flame(ent, start, forward, damage, flame_speed);

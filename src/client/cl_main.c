@@ -408,6 +408,8 @@ CL_ClearState(void)
 	CL_Shake_Clear();
 	CL_Feedback_Reset();
 	CL_FirePredict_Reset();
+	CL_ResetScopeState();
+	IN_ResetADSState();
 	CL_ClearEffects();
 	CL_ClearTEnts();
 

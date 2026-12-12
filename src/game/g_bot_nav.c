@@ -17,6 +17,7 @@
 #define NAV_HEADINGS 8
 #define NAV_ACTIONS (4 * (NAV_HEADINGS + 1) + 6)
 #define NAV_TRACE_SLOTS 4096
+#define NAV_LADDER_CACHE_SIZE 2048
 
 typedef struct
 {
@@ -79,7 +80,15 @@ static nav_workspace_t workspaces[ARRLEN(searches)];
 static nav_search_t *search;
 static edict_t *trace_passent;
 static bot_nav_metrics_t *profile;
+typedef struct
+{
+	int cx, cy, cz;
+	byte ducked;
+	byte state; /* 0 = unknown, 1 = no ladder, 2 = ladder present */
+} nav_ladder_cell_t;
+
 static nav_trace_entry_t trace_cache[NAV_TRACE_SLOTS];
+static nav_ladder_cell_t ladder_cache[NAV_LADDER_CACHE_SIZE];
 static unsigned trace_slice;
 
 long long
@@ -421,11 +430,40 @@ Nav_Expand(int parent)
 		Nav_QueueAction((nav_action_t){direct, 0, 65, 0, 12, 0, BOT_MOVE_WALK});
 	}
 
-	if (!swimming && PP_Ladder_NavFacing(search->owner, &node->state, goal_yaw, &facing))
+	if (!swimming)
 	{
-		short ladder = ANGLE2SHORT(facing);
-		Nav_QueueAction((nav_action_t){ladder, 0, 200, 0, 12, 0, BOT_MOVE_LADDER, use_at});
-		Nav_QueueAction((nav_action_t){ladder, 0, -200, 0, 12, 0, BOT_MOVE_LADDER, use_at});
+		int cx = node->state.origin[0] >> 7;
+		int cy = node->state.origin[1] >> 7;
+		int cz = node->state.origin[2] >> 7;
+		byte ducked = (node->state.pm_flags & PMF_DUCKED) != 0;
+		unsigned slot = ((unsigned)cx * 73856093u ^ (unsigned)cy * 19349663u ^
+			(unsigned)cz * 83492791u ^ ducked) & (NAV_LADDER_CACHE_SIZE - 1);
+		nav_ladder_cell_t *cell = &ladder_cache[slot];
+		qboolean cached_miss = (cell->state == 1 && cell->cx == cx &&
+			cell->cy == cy && cell->cz == cz && cell->ducked == ducked);
+
+		if (!cached_miss)
+		{
+			if (PP_Ladder_NavFacing(search->owner, &node->state, goal_yaw, &facing))
+			{
+				short ladder = ANGLE2SHORT(facing);
+				cell->cx = cx;
+				cell->cy = cy;
+				cell->cz = cz;
+				cell->ducked = ducked;
+				cell->state = 2;
+				Nav_QueueAction((nav_action_t){ladder, 0, 200, 0, 12, 0, BOT_MOVE_LADDER, use_at});
+				Nav_QueueAction((nav_action_t){ladder, 0, -200, 0, 12, 0, BOT_MOVE_LADDER, use_at});
+			}
+			else
+			{
+				cell->cx = cx;
+				cell->cy = cy;
+				cell->cz = cz;
+				cell->ducked = ducked;
+				cell->state = 1;
+			}
+		}
 	}
 
 	for (dir = -1; dir < NAV_HEADINGS; dir++)
@@ -437,7 +475,8 @@ Nav_Expand(int parent)
 			Nav_QueueAction((nav_action_t){yaw, 0, 240, 250, 12, 0, move});
 			Nav_QueueAction((nav_action_t){yaw, ANGLE2SHORT(30), 240, -200, 12, 0, move});
 		}
-		else if (ground || parent == 0)
+		else if ((ground || parent == 0) &&
+			(dir < 0 || parent == 0 || search->fine_search || (dir & 1) == 0))
 			Nav_QueueAction((nav_action_t){yaw, 0, 300, 0, 20, 3, BOT_MOVE_JUMP});
 
 		if (dir < 0 || (search->fine_search && ground))
@@ -500,6 +539,7 @@ void
 BotNav_Reset(void)
 {
 	memset(searches, 0, sizeof(searches));
+	memset(ladder_cache, 0, sizeof(ladder_cache));
 	search = NULL;
 }
 

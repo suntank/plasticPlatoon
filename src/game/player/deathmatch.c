@@ -74,6 +74,10 @@ DM_IsTeamMatch(void)
 int
 DM_TeamScore(pp_team_t team)
 {
+	if ((unsigned)team >= PP_TEAM_COUNT)
+	{
+		return 0;
+	}
 	return team_scores[team];
 }
 
@@ -142,10 +146,18 @@ DM_RewardFrag(edict_t *player, const edict_t *victim)
 	/* Ending someone's streak pays a bounty of sv_streak_bounty per kill in it. */
 	if (victim && victim->client && victim != player)
 	{
-		int ended = victim->client->deathmatch_round.ended_streak;
-		int per_kill = Q_clamp((int)gi.cvar("sv_streak_bounty", "2", 0)->value, 0, 100);
+		long long ended = victim->client->deathmatch_round.ended_streak;
+		long long per_kill = Q_clamp((int)gi.cvar("sv_streak_bounty", "2", 0)->value, 0, 100);
+		long long bonus = ended * per_kill;
 
-		reward += Q_min(ended * per_kill, INT_MAX - reward);
+		if (bonus > (long long)(INT_MAX - reward))
+		{
+			reward = INT_MAX;
+		}
+		else if (bonus > 0)
+		{
+			reward += (int)bonus;
+		}
 	}
 	DM_AddStat(&round->stats[DM_FRAGS], 1);
 	QM_CreditSprues(player, reward, false);

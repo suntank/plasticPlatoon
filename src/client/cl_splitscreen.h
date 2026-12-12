@@ -166,6 +166,8 @@ typedef struct
 	qboolean ads_active;
 	pp_model_ads_state_t model_ads;
 	pp_scope_t scope;
+	int scope_level;
+	qboolean scope_level_set;
 	float scope_fov; /* fov drawn through the sights, 0 until first updated */
 	float plain_fov; /* the slot's fov without zoom (PP_ScopePlainFov), 0 = none yet */
 	int last_gunindex;

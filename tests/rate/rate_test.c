@@ -18,6 +18,9 @@ main(void)
 	/* floor 0 keeps the old minimum of 100; ceiling 0 means none */
 	assert(SV_ClientRate("50", 0, 0) == 100);
 	assert(SV_ClientRate("90000", 0, 0) == 90000);
+	/* a 40 Hz scaled minrate/maxrate still clamps client rate */
+	assert(SV_ClientRate("25000", 80000, 160000) == 80000);
+	assert(SV_ClientRate("200000", 80000, 160000) == 160000);
 	puts("Client rates are held between sv_minrate and sv_maxrate");
 	return 0;
 }

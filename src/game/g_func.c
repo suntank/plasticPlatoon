@@ -571,7 +571,7 @@ plat_blocked(edict_t *self, edict_t *other)
 		return;
 	}
 
-	if (!(other->svflags & SVF_MONSTER) && (!other->client))
+	if (!(other->svflags & SVF_MONSTER) && (!other->client) && (other->think != PP_Jeep_Think))
 	{
 		/* give it a chance to go away on it's own terms (like gibs) */
 		T_Damage(other, self, self, vec3_origin, other->s.origin,
@@ -1633,7 +1633,7 @@ door_blocked(edict_t *self, edict_t *other)
 		return;
 	}
 
-	if (!(other->svflags & SVF_MONSTER) && (!other->client))
+	if (!(other->svflags & SVF_MONSTER) && (!other->client) && (other->think != PP_Jeep_Think))
 	{
 		/* give it a chance to go away on it's own terms (like gibs) */
 		T_Damage(other, self, self, vec3_origin, other->s.origin,

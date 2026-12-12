@@ -1478,7 +1478,15 @@ ClientEndServerFrame(edict_t *ent)
 	{
 		current_client->ps.blend[3] = 0;
 		current_client->ps.fov = 90;
-		G_SetStats(ent);
+		if (ent->client->resp.spectator)
+		{
+			G_SetSpectatorStats(ent);
+		}
+		else
+		{
+			G_SetStats(ent);
+		}
+		G_CheckChaseStats(ent);
 		return;
 	}
 

@@ -20,6 +20,11 @@ void Com_Printf(const char *format, ...)
 	(void)format;
 }
 
+qboolean DM_IsTeamMatch(void)
+{
+	return false;
+}
+
 static cvar_t *cvar(const char *name, const char *value, int flags)
 {
 	cvar_t *var = &vars[var_count++];
@@ -452,6 +457,38 @@ static void test_nearby_limits(void)
 	}
 }
 
+static void test_dm_cvar_and_frame_msec_cap(void)
+{
+	float after_two;
+
+	reset();
+	dm.value = 1;
+	enemy(2, 256, 12);
+	entities[2].client = &clients[1];
+	entities[2].solid = SOLID_BBOX;
+	entities[2].svflags = 0;
+	update(BUTTON_GAMEPAD, 100);
+	assert(targeted());
+	assist_dm->value = 0;
+	update(BUTTON_GAMEPAD, 100);
+	assert(!targeted());
+	assist_dm->value = 1;
+
+	reset();
+	enemy(2, 512, 32);
+	assist_hip_speed->value = 10;
+	level.framenum = 10;
+	update(BUTTON_GAMEPAD, 100);
+	update(BUTTON_GAMEPAD, 100);
+	after_two = aim_states[0].hip_yaw;
+	update(BUTTON_GAMEPAD, 100); /* 3rd cmd in same frame exceeds 200ms cap */
+	assert(fabsf(aim_states[0].hip_yaw - after_two) < 0.0001f);
+	level.framenum = 11;
+	update(BUTTON_GAMEPAD, 100);
+	assert(aim_states[0].hip_yaw > after_two);
+	assist_hip_speed->value = 40;
+}
+
 int main(void)
 {
 	test_controller_and_real_shot();
@@ -464,6 +501,7 @@ int main(void)
 	test_nearby_body_aim();
 	test_nearby_priority();
 	test_nearby_limits();
+	test_dm_cvar_and_frame_msec_cap();
 	puts("Server aim assist: multiplayer teams, controller gating, hostility/LOS, body aim, shot alignment, hysteresis and timing passed");
 	return 0;
 }

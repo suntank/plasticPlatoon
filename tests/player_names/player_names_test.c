@@ -79,10 +79,12 @@ main(void)
 	puts("Duplicate names get a suffix");
 
 	/* control characters go, surrounding blanks go, nothing left is "Player" */
-	Connect(1, "\\name\\ \x01" "Bo\x7f" "b \\skin\\soldier/green");
+	Connect(1, "\\name\\ \x01" "Bo\x7f\x80\xff" "b \\skin\\soldier/green");
 	assert(!strcmp(Name(1), "Bob"));
+	assert(!strcmp(Info_ValueForKey(edicts[1].client->pers.userinfo, "name"), "Bob"));
 	Connect(1, "\\name\\\x02\x03\\skin\\soldier/green");
 	assert(!strcmp(Name(1), "Player"));
+	assert(!strcmp(Info_ValueForKey(edicts[1].client->pers.userinfo, "name"), "Player"));
 	puts("Names are printable and never empty");
 
 	/* a 63-character skin must not run into the next player's slot */

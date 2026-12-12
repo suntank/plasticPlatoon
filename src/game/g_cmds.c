@@ -44,7 +44,7 @@ ClientTeam(edict_t *ent, char* value)
 		return value;
 	}
 
-	strcpy(value, Info_ValueForKey(ent->client->pers.userinfo, "skin"));
+	Q_strlcpy(value, Info_ValueForKey(ent->client->pers.userinfo, "skin"), 64);
 	p = strchr(value, '/');
 
 	if (!p)
@@ -52,7 +52,7 @@ ClientTeam(edict_t *ent, char* value)
 		return value;
 	}
 
-	if ((int)(dmflags->value) & DF_MODELTEAMS)
+	if (((int)(dmflags->value) & DF_MODELTEAMS) && !DM_IsTeamMatch())
 	{
 		*p = 0;
 		return value;
@@ -66,21 +66,23 @@ OnSameTeam(edict_t *ent1, edict_t *ent2)
 {
 	char ent1Team[512];
 	char ent2Team[512];
+	const char *t1;
+	const char *t2;
 
 	if (!ent1 || !ent2)
 	{
 		return false;
 	}
 
-	if (!((int)(dmflags->value) & (DF_MODELTEAMS | DF_SKINTEAMS)))
+	if (!DM_IsTeamMatch() && !((int)(dmflags->value) & (DF_MODELTEAMS | DF_SKINTEAMS)))
 	{
 		return false;
 	}
 
-	ClientTeam(ent1, ent1Team);
-	ClientTeam(ent2, ent2Team);
+	t1 = ClientTeam(ent1, ent1Team);
+	t2 = ClientTeam(ent2, ent2Team);
 
-	if (ent1Team[0] != '\0' && strcmp(ent1Team, ent2Team) == 0)
+	if (t1[0] != '\0' && Q_stricmp(t1, t2) == 0)
 	{
 		return true;
 	}
@@ -1130,7 +1132,8 @@ Cmd_Say_f(edict_t *ent, qboolean team, qboolean arg0)
 		return;
 	}
 
-	if (!((int)(dmflags->value) & (DF_MODELTEAMS | DF_SKINTEAMS)))
+	if (!((int)(dmflags->value) & (DF_MODELTEAMS | DF_SKINTEAMS)) &&
+		!DM_IsTeamMatch())
 	{
 		team = false;
 	}

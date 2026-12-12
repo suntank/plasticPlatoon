@@ -262,7 +262,10 @@ PP_Ladder_Use(edict_t *ent, const usercmd_t *ucmd)
 	gclient_t *client = ent->client;
 	float aim_yaw, facing;
 
-	if (!client || !(ucmd->buttons & BUTTON_USE) || (client->buttons & BUTTON_USE))
+	if (!client || !ent->inuse || ent->deadflag || (ent->health <= 0) ||
+		client->resp.spectator || Coop_IsIncapacitated(ent) ||
+		client->tank || client->jeep || PP_HelicopterForPilot(ent) ||
+		!(ucmd->buttons & BUTTON_USE) || (client->buttons & BUTTON_USE))
 	{
 		return false;
 	}

@@ -1560,7 +1560,9 @@ PP_Tank_BoardingTarget(edict_t *player)
 	float nearest_distance = PP_TANK_USE_RANGE;
 	vec3_t eye;
 
-	if (client->tank || player->movetype != MOVETYPE_WALK || player->health <= 0 ||
+	if (client->tank || client->jeep || PP_HelicopterForPilot(player) ||
+		(client->ps.pmove.pm_flags & PMF_ON_LADDER) ||
+		player->movetype != MOVETYPE_WALK || player->health <= 0 ||
 		player->deadflag || client->resp.spectator || Coop_IsIncapacitated(player) ||
 		client->grenade_time || client->ps.stats[STAT_COOP_RESCUE] == COOP_RESCUE_IN_REACH)
 	{
@@ -1749,10 +1751,17 @@ PP_Tank_ReleaseDriver(edict_t *player)
 	{
 		return;
 	}
-	if (PP_Tank_IsVehicle(tank) && tank->activator == player &&
-		tank->health > 0 && PP_Tank_FindExit(player, tank, exit))
+	if (PP_Tank_IsVehicle(tank) && tank->activator == player)
 	{
-		VectorCopy(exit, player->s.origin);
+		if (tank->health > 0 && PP_Tank_FindExit(player, tank, exit))
+		{
+			VectorCopy(exit, player->s.origin);
+		}
+		else
+		{
+			VectorCopy(tank->s.origin, player->s.origin);
+			player->s.origin[2] += tank->maxs[2] + 24;
+		}
 	}
 	PP_Tank_Unmount(player);
 }
@@ -1815,6 +1824,10 @@ PP_Tank_Fire(edict_t *player, edict_t *tank, edict_t *turret, qboolean cannon)
 		{
 			tank->style = -100;
 		}
+	}
+	if (player && player->client && player->client->spawn_protect_framenum)
+	{
+		player->client->spawn_protect_framenum = 0;
 	}
 	PlayerNoise(player, muzzle, PNOISE_WEAPON);
 }
@@ -1939,14 +1952,20 @@ PP_Tank_Die(edict_t *tank, edict_t *inflictor, edict_t *attacker, int damage, ve
 	gi.linkentity(tank);
 	if (player && player->client && player->client->tank == tank)
 	{
+		qboolean saved_body = Coop_HasSavedBody(player);
 		VectorCopy(tank->s.origin, player->s.origin);
 		PP_Tank_Unmount(player);
-		if (player->health > 0)
+		if (player->health > 0 && (player->inuse || saved_body))
 		{
 			/* Easy skill halves damage to players. Keep a lethal hit after scaling. */
 			T_Damage(player, tank, attacker, vec3_origin, player->s.origin, vec3_origin,
 				2 * (player->health + 1), 0, DAMAGE_NO_PROTECTION | DAMAGE_NO_ARMOR,
 				MOD_TANK_DESTROYED);
+			if (saved_body)
+			{
+				player->svflags |= SVF_NOCLIENT;
+				gi.unlinkentity(player);
+			}
 		}
 	}
 	plastic_tank_die(tank, inflictor, attacker, damage, point);

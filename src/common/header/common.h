@@ -788,6 +788,7 @@ YQ2_ATTR_NORETURN void Com_Quit(void);
 		                     ALLOC_FN_NAME, (size_t)ALLOC_SIZE, __func__, #VAR); }
 
 int Com_ServerState(void);              /* this should have just been a cvar... */
+int SV_FPS(void);
 void Com_SetServerState(int state);
 
 unsigned Com_BlockChecksum(const void *buffer, int length);

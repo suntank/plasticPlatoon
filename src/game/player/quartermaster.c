@@ -197,6 +197,32 @@ QM_ApplyDeathmatchUpgrades(edict_t *ent)
 }
 
 void
+QM_SyncCampaignMaxHealth(edict_t *ent, qboolean respawned)
+{
+	gclient_t *client = ent->client;
+	int expected;
+
+	if (!client || deathmatch->value)
+	{
+		return;
+	}
+
+	expected = QM_STAT_BASE + QM_Tier(client, QM_HEALTH) * QM_STAT_STEP;
+	if (client->pers.max_health < expected)
+	{
+		client->pers.max_health = expected;
+	}
+	if (ent->max_health < expected)
+	{
+		ent->max_health = expected;
+	}
+	if (respawned && ent->health < expected)
+	{
+		ent->health = client->pers.health = expected;
+	}
+}
+
+void
 QM_ClampStock(edict_t *ent)
 {
 	int i;
