@@ -17,6 +17,10 @@
 #define NAV_HEADINGS 8
 #define NAV_ACTIONS (4 * (NAV_HEADINGS + 1) + 6)
 #define NAV_TRACE_SLOTS 4096
+/* Air in Pmove steps: a player drowns after 12 s with the head under water.
+ * A route keeps 2 s of it in hand when it comes up. */
+#define NAV_AIR_STEPS (12000 / BOT_MOVE_MSEC)
+#define NAV_AIR_RESERVE (2000 / BOT_MOVE_MSEC)
 
 typedef struct
 {
@@ -36,6 +40,7 @@ typedef struct
 	int cell;
 	float priority;
 	byte water;
+	short air;
 } nav_node_t;
 
 typedef struct
@@ -301,7 +306,7 @@ Nav_Pop(void)
 
 static int
 Nav_Add(const pmove_state_t *state, int water, int parent, const nav_action_t *action,
-		qboolean reached)
+		qboolean reached, int air)
 {
 	int cell, ticks, index;
 	float distance;
@@ -328,6 +333,7 @@ Nav_Add(const pmove_state_t *state, int water, int parent, const nav_action_t *a
 		node->action = *action;
 	node->ticks = ticks;
 	node->water = water;
+	node->air = air;
 	node->parent = parent;
 	node->cell = cell;
 	node->priority = (float)ticks + distance * (search->fine_search ? 0.33f : 0.46f);
@@ -351,7 +357,7 @@ Nav_Try(int parent, nav_action_t action)
 {
 	const nav_node_t *node = &search->workspace->nodes[parent];
 	pmove_t pm = {0};
-	int i;
+	int i, air = node->air;
 
 	pm.s = node->state;
 	pm.trace = Nav_Trace;
@@ -366,10 +372,14 @@ Nav_Try(int parent, nav_action_t action)
 			return -1;
 		if (pm.watertype & (CONTENTS_LAVA | CONTENTS_SLIME))
 			return -1;
+		/* A route that keeps the head under too long would drown the bot. */
+		air = pm.waterlevel >= 3 ? air - 1 : NAV_AIR_STEPS;
+		if (air < NAV_AIR_RESERVE)
+			return -1;
 		if (Nav_AtGoal(&pm, &search->goal))
 		{
 			action.length = i + 1;
-			return Nav_Add(&pm.s, pm.waterlevel, parent, &action, true);
+			return Nav_Add(&pm.s, pm.waterlevel, parent, &action, true, air);
 		}
 		/* Repeating the same input from an identical state cannot unblock it. */
 		if (!snapping && (action.kind != BOT_MOVE_JUMP || i > action.jump_at) &&
@@ -377,7 +387,7 @@ Nav_Try(int parent, nav_action_t action)
 			memcmp(&before, &pm.s, sizeof(before)) == 0)
 			break;
 	}
-	Nav_Add(&pm.s, pm.waterlevel, parent, &action, false);
+	Nav_Add(&pm.s, pm.waterlevel, parent, &action, false, air);
 	return -1;
 }
 
@@ -594,7 +604,18 @@ BotNav_Begin(edict_t *ent, const bot_nav_goal_t *destination, qboolean fine, con
 	search->fine_search = fine;
 	search->initial_snap = pm.snapinitial;
 	search->root_distance = Nav_Distance(pm.s.origin);
-	Nav_Add(&pm.s, start ? start->water : ent->waterlevel, -1, NULL, false);
+	/* Air left at the root. A queued lead can still spend some of it. */
+	int water = start ? start->water : ent->waterlevel;
+	int air = NAV_AIR_STEPS;
+	if (water >= 3)
+	{
+		if (ent->waterlevel >= 3)
+			air = (int)((ent->air_finished - level.time) * 1000 / BOT_MOVE_MSEC);
+		if (start)
+			air -= BOT_APPROACH_STEPS;
+		air = Q_clamp(air, 0, NAV_AIR_STEPS);
+	}
+	Nav_Add(&pm.s, water, -1, NULL, false, air);
 }
 
 int

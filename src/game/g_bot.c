@@ -9,6 +9,12 @@
 #define BOT_PERCH_DEFENSE_RANGE 180
 #define BOT_STALL_MSEC 400
 #define BOT_LOCAL_MOVE_BUDGET 144
+/* Breadcrumbs back to air: one every 48 units while the head is under water. */
+#define BOT_DIVE_POINTS 32
+#define BOT_DIVE_SPACING 48
+/* Full swimming speed is 150 units/s. Turns and walls make the way back slower. */
+#define BOT_SWIM_SPEED 120
+#define BOT_AIR_MARGIN 2.0f
 
 /* Up to two useful stops, followed by the destination. */
 typedef struct
@@ -35,6 +41,9 @@ typedef struct
 	float hold_until, pursue_after, disengage_until, next_direct, next_approach, search_started;
 	vec3_t trail[8];
 	int trail_count, trail_next;
+	vec3_t dive[BOT_DIVE_POINTS], air_origin;
+	int dive_count;
+	qboolean surfacing;
 	vec3_t pursuit_origin, progress_origin, frame_origin;
 	qboolean fine, ordered_vantage, pursuing, sniper_hold, perch_logged, recovering, partial, fighting;
 	qboolean extendable;
@@ -1366,6 +1375,148 @@ Bot_ReviewGoal(edict_t *ent, bot_actor_t *actor)
 	}
 }
 
+/* Remember the way back to air while the head is under water. */
+static void
+Bot_TrackDive(edict_t *ent, bot_actor_t *actor)
+{
+	if (ent->waterlevel < 3)
+	{
+		if (actor->surfacing && Bot_CombatLog())
+			gi.dprintf("bot_air breathe slot=%d air=%.1f\n", (int)(ent - g_edicts - 1),
+				ent->air_finished - level.time);
+		VectorCopy(ent->s.origin, actor->air_origin);
+		actor->dive_count = 0;
+		actor->surfacing = false;
+		return;
+	}
+	if (actor->dive_count)
+	{
+		vec3_t delta;
+		VectorSubtract(ent->s.origin, actor->dive[actor->dive_count - 1], delta);
+		if (VectorLength(delta) < BOT_DIVE_SPACING)
+			return;
+	}
+	if (actor->dive_count == BOT_DIVE_POINTS)
+	{
+		/* Planned routes surface well within this distance. */
+		memmove(actor->dive, actor->dive + 1, (BOT_DIVE_POINTS - 1) * sizeof(*actor->dive));
+		actor->dive_count--;
+	}
+	VectorCopy(ent->s.origin, actor->dive[actor->dive_count]);
+	actor->dive_count++;
+}
+
+/* Seconds needed to swim back along the breadcrumbs to the last breath. */
+static float
+Bot_DiveSeconds(const edict_t *ent, const bot_actor_t *actor)
+{
+	const float *from = ent->s.origin;
+	float distance = 0;
+	vec3_t delta;
+	for (int i = actor->dive_count - 1; i >= 0; i--)
+	{
+		VectorSubtract(actor->dive[i], from, delta);
+		distance += VectorLength(delta);
+		from = actor->dive[i];
+	}
+	VectorSubtract(actor->air_origin, from, delta);
+	distance += VectorLength(delta);
+	return distance / BOT_SWIM_SPEED;
+}
+
+/* Whether the route being followed brings the head out of the water in time. */
+static qboolean
+Bot_RouteBreathes(const edict_t *ent, const bot_actor_t *actor, float seconds)
+{
+	int last = actor->cursor + (int)(seconds * 1000 / BOT_MOVE_MSEC);
+	if (last > actor->length)
+		last = actor->length;
+	for (int i = actor->cursor; i < last; i++)
+	{
+		vec3_t head;
+		for (int axis = 0; axis < 3; axis++)
+			head[axis] = actor->route[i].end[axis] * 0.125f;
+		head[2] += ent->viewheight;
+		if (!(gi.pointcontents(head) & MASK_WATER))
+			return true;
+	}
+	return false;
+}
+
+static qboolean
+Bot_NeedsAir(edict_t *ent, const bot_actor_t *actor)
+{
+	if (ent->waterlevel < 3)
+		return false;
+	if (actor->surfacing)
+		return true;
+	float air = ent->air_finished - level.time;
+	return air <= Bot_DiveSeconds(ent, actor) + BOT_AIR_MARGIN &&
+		!Bot_RouteBreathes(ent, actor, air - 1);
+}
+
+/* Swim back toward the last breath: straight to the earliest point in clear
+ * view, otherwise to the breadcrumb we passed last. Waiting for the planner
+ * with the head under water would drown the bot. */
+static void
+Bot_Surface(edict_t *ent, bot_actor_t *actor)
+{
+	if (!actor->surfacing)
+	{
+		if (Bot_CombatLog())
+			gi.dprintf("bot_air surface slot=%d air=%.1f back=%.1f crumbs=%d at %.0f %.0f %.0f breath %.0f %.0f %.0f\n",
+				(int)(ent - g_edicts - 1), ent->air_finished - level.time, Bot_DiveSeconds(ent, actor),
+				actor->dive_count, ent->s.origin[0], ent->s.origin[1], ent->s.origin[2],
+				actor->air_origin[0], actor->air_origin[1], actor->air_origin[2]);
+		actor->recovering = false;
+		actor->hold_target = 0;
+		if (actor->target || actor->pursuing || actor->length)
+			Bot_EndGoal(ent, actor, false);
+		else
+			BotNav_Stop(ent);
+		actor->surfacing = true;
+	}
+
+	for (int i = 0; i < BOT_MOVES_PER_FRAME && !ent->deadflag && ent->waterlevel >= 3; i++)
+	{
+		const float *goal = actor->dive_count ? actor->dive[actor->dive_count - 1] : actor->air_origin;
+		for (int j = -1; j < actor->dive_count - 1; j++)
+		{
+			const float *point = j < 0 ? actor->air_origin : actor->dive[j];
+			vec3_t end;
+			VectorCopy(point, end);
+			trace_t tr = gi.trace(ent->s.origin, ent->mins, ent->maxs, end, ent, MASK_PLAYERSOLID);
+			if (!tr.startsolid && tr.fraction == 1)
+			{
+				actor->dive_count = j + 1;
+				goal = point;
+				break;
+			}
+		}
+
+		vec3_t delta, angles;
+		usercmd_t cmd = {0};
+		short *base = ent->client->ps.pmove.delta_angles;
+		VectorSubtract(goal, ent->s.origin, delta);
+		if (VectorLength(delta) < 24)
+		{
+			/* At the breadcrumb, or where we last breathed: go straight up. */
+			if (actor->dive_count)
+				actor->dive_count--;
+			else
+				cmd.upmove = 300;
+		}
+		vectoangles(delta, angles);
+		cmd.msec = BOT_MOVE_MSEC;
+		cmd.angles[YAW] = (short)(ANGLE2SHORT(angles[YAW]) - base[YAW]);
+		cmd.angles[PITCH] = (short)(ANGLE2SHORT(angles[PITCH]) - base[PITCH]);
+		cmd.angles[ROLL] = (short)-base[ROLL];
+		if (!cmd.upmove)
+			cmd.forwardmove = 300;
+		ClientThink(ent, &cmd);
+	}
+}
+
 static void
 Bot_Think(edict_t *ent, bot_frame_budget_t *budget, bot_frame_profile_t *profile)
 {
@@ -1389,6 +1540,8 @@ Bot_Think(edict_t *ent, bot_frame_budget_t *budget, bot_frame_profile_t *profile
 		actor->plan.count = 0;
 		actor->next_decision = 0;
 		actor->hold_target = actor->trail_count = 0;
+		actor->dive_count = 0;
+		actor->surfacing = false;
 		memset(&actor->combat, 0, sizeof(actor->combat));
 		if (actor->target || actor->pursuing || actor->length)
 		{
@@ -1404,6 +1557,12 @@ Bot_Think(edict_t *ent, bot_frame_budget_t *budget, bot_frame_profile_t *profile
 	}
 	if (!verify)
 		Bot_RecordTrail(ent, actor);
+	Bot_TrackDive(ent, actor);
+	if (Bot_NeedsAir(ent, actor))
+	{
+		Bot_Surface(ent, actor);
+		return;
+	}
 	if (actor->recovering)
 	{
 		Bot_RunEscape(ent, actor);

@@ -339,6 +339,33 @@ def check_ladder_release(runtime, override, timeout, output, port):
         print(f"Ladder release PASS: bot dropped to the rifle in {(frames + 1) * 100} ms")
 
 
+def check_air(runtime, override, timeout, output, port):
+    """Starve the planner once the bot holds the mortar from the submerged tunnel.
+    Without a route it must swim back to air instead of waiting under water."""
+    slot = None
+    starved = False
+    surfaced = False
+
+    def completed(line):
+        nonlocal slot, starved, surfaced
+        if line.startswith("bot_item ") and "item=weapon_bfg" in line and not starved:
+            slot = line.split()[1]
+            send(process, "set bot_nav_budget 1")
+            starved = True
+        elif line.startswith("bot_air surface ") and starved:
+            surfaced = True
+        elif line.startswith("bot_air breathe ") and starved:
+            assert surfaced and line.split()[2] == slot, line
+            return True
+        assert "sank like a rock" not in line, "Bot drowned after taking the mortar"
+        return False
+
+    with sandbox_server(runtime, override, timeout, output, port, 0, combat=True) as (process, reader, deadline):
+        send(process, "addbot AirTest")
+        wait_for(process, reader, completed, deadline)
+        print("Air PASS: bot with no route swam back to air from the submerged tunnel")
+
+
 def stage_runtime(runtime, release, pack):
     base = runtime / "baseq2"
     base.mkdir(parents=True)
@@ -360,11 +387,13 @@ def main():
     mode.add_argument("--goals", action="store_true", help="Test ammo, blocked weapon goals, and healing")
     mode.add_argument("--planning", action="store_true", help="Test defensive detours and interrupted plans")
     mode.add_argument("--recovery", action="store_true", help="Test a blocked route and an interrupted ladder climb")
+    mode.add_argument("--air", action="store_true", help="Test that a bot with no route surfaces before it drowns")
     parser.add_argument("--difficulty", choices=("easy", "normal", "hard", "brutal"))
     parser.add_argument("--timeout", type=int, default=120, help="Seconds per run")
     parser.add_argument("--output", type=Path, required=True, help="Directory for server logs")
     args = parser.parse_args()
-    runs = args.runs if args.runs is not None else (1 if args.combat or args.recovery or args.goals or args.planning else 2)
+    runs = args.runs if args.runs is not None else (
+        1 if args.combat or args.recovery or args.goals or args.planning or args.air else 2)
     if runs < 1 or args.timeout < 1:
         parser.error("--runs and --timeout must be positive")
     pack = args.pack or args.release / "baseq2/plastic-platoon.pk3"
@@ -398,6 +427,10 @@ def main():
             package_fixture(pack, ladder_pack, override, Path(__file__).with_name("sandbox_ladder_release.ent"))
             stage_runtime(ladder_runtime, args.release, ladder_pack)
             pack = blocker_pack
+        if args.air:
+            air_pack = runtime / "sandbox-air.pk3"
+            package_fixture(pack, air_pack, override, Path(__file__).with_name("sandbox_air.ent"))
+            pack = air_pack
         if args.goals:
             goals_pack = runtime / "sandbox-goals.pk3"
             package_fixture(pack, goals_pack, override, Path(__file__).with_name("sandbox_goals.ent"))
@@ -407,11 +440,15 @@ def main():
             prefix = "sandbox-recovery" if args.recovery else "sandbox-combat" if args.combat else "sandbox"
             if args.goals:
                 prefix = "sandbox-goals"
+            if args.air:
+                prefix = "sandbox-air"
             log = args.output / f"{prefix}-{run + 1}.log"
             print(f"Server log: {log}", flush=True)
             # Alternate normal random and farthest deathmatch spawn selection.
             dmflags = 512 * (run % 2)
-            if args.goals:
+            if args.air:
+                check_air(runtime, override, args.timeout, log, 32460 + run)
+            elif args.goals:
                 check_goals(runtime, override, args.timeout, log, 32430 + run)
             elif args.recovery:
                 check_ladder_release(ladder_runtime, override, args.timeout,

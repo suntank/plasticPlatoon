@@ -1,0 +1,13 @@
+{
+"classname" "info_player_deathmatch"
+"origin" "-3328 1320 -1016"
+"angle" "0"
+}
+{
+"classname" "weapon_bfg"
+"origin" "-2776 1008 -1176"
+}
+{
+"classname" "item_armor_combat"
+"origin" "-2864 320 -992"
+}
