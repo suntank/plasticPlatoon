@@ -44,7 +44,7 @@ jobs:
         #curl -o dhewm3libs.zip https://github.com/dhewm/dhewm3-libs/archive/refs/heads/master.zip
         curl -o dhewm3libs.zip https://codeload.github.com/dhewm/dhewm3-libs/zip/refs/heads/master
         # only unpack the stuff needed (no x86_64 stuff, no docs from share/)
-        unzip dhewm3libs.zip "dhewm3-libs-master/i686-w64-mingw32/**" -x "dhewm3-libs-master/i686-w64-mingw32/share/**"
+        7z x -ir!"dhewm3-libs-master/i686-w64-mingw32/*" -xr!"dhewm3-libs-master/i686-w64-mingw32/share/*" dhewm3libs.zip
     - name: Check out repository code
       uses: actions/checkout@v7
     - name: Build
@@ -130,7 +130,7 @@ jobs:
         #curl -o dhewm3libs.zip https://github.com/dhewm/dhewm3-libs/archive/refs/heads/master.zip
         curl -o dhewm3libs.zip https://codeload.github.com/dhewm/dhewm3-libs/zip/refs/heads/master
         # only unpack the stuff needed (no i686 stuff, no docs from share/)
-        unzip dhewm3libs.zip "dhewm3-libs-master/x86_64-w64-mingw32/**" -x "dhewm3-libs-master/x86_64-w64-mingw32/share/**"
+        7z x -ir!"dhewm3-libs-master/x86_64-w64-mingw32/*" -xr!"dhewm3-libs-master/x86_64-w64-mingw32/share/*" dhewm3libs.zip
     - name: Check out repository code
       uses: actions/checkout@v7
     - name: Build
