@@ -1231,7 +1231,6 @@ Mortar_Touch(edict_t *ent, edict_t *other, cplane_t *plane /* unused */, csurfac
 #define MORTAR_RISE_TIME 0.3f
 #define MORTAR_FALL_SPEED 1200.0f
 #define MORTAR_DROP_HEIGHT 1000.0f
-#define MORTAR_IMPACT_TIME 1.6f
 #define MORTAR_WHISTLE_TIME 1.3f /* length of weapons/mortar_whistle.wav */
 #define MORTAR_OVERSHOOT 4.0f /* aim into the ground to touch it on the impact frame */
 #define MORTAR_MAX_ROOFS 4
@@ -1355,6 +1354,27 @@ Mortar_FindTarget(edict_t *self, vec3_t eye, vec3_t aimdir, vec3_t target)
 	end[2] -= MORTAR_RANGE;
 	tr = gi.trace(from, NULL, NULL, end, self, MASK_SOLID);
 	VectorCopy(tr.endpos, target);
+}
+
+/*
+ * Where a mortar fired now would burst, by the same traces as fire_mortar:
+ * on the roof above the muzzle, or where the strike lands. Returns false
+ * when a roof is in the way.
+ */
+qboolean
+Mortar_PredictBlast(edict_t *self, vec3_t start, vec3_t eye, vec3_t aimdir, vec3_t blast)
+{
+	vec3_t hit;
+
+	if (!Mortar_TraceUp(start, self, hit))
+	{
+		VectorCopy(hit, blast);
+		return false;
+	}
+
+	Mortar_FindTarget(self, eye, aimdir, blast);
+	Mortar_LandOnRoofs(self, blast);
+	return true;
 }
 
 /* Shortly before impact: the shell falls in from above the target. */

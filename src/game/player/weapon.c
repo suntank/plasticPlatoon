@@ -2361,7 +2361,7 @@ void
 weapon_bfg_fire(edict_t *ent)
 {
 	vec3_t offset, start, eye, forward, right;
-	float damage_radius = 480;
+	float damage_radius = MORTAR_DAMAGE_RADIUS;
 	int damage;
 
 	if (!ent)

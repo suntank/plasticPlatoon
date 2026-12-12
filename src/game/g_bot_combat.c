@@ -182,6 +182,20 @@ BotCombat_Sight(edict_t *ent, edict_t *other, vec3_t eye, vec3_t aim)
 	return trace.ent == other;
 }
 
+/* A mortar fired now: where it bursts, and whether a roof is in the way. */
+static qboolean
+BotCombat_MortarBlast(edict_t *ent, const vec3_t angles, vec3_t blast)
+{
+	vec3_t forward, right, offset, start, eye, view;
+
+	VectorCopy(angles, view);
+	AngleVectors(view, forward, right, NULL);
+	VectorSet(offset, 8, 8, ent->viewheight - 8);
+	G_ProjectSource(ent->s.origin, offset, forward, right, start);
+	BotCombat_Eye(ent, eye);
+	return Mortar_PredictBlast(ent, start, eye, forward, blast);
+}
+
 static qboolean
 BotCombat_KnifeReach(edict_t *ent, const edict_t *target, vec3_t eye, const vec3_t direction)
 {
@@ -298,6 +312,13 @@ BotCombat_Select(edict_t *ent, const bot_combat_t *combat)
 			continue;
 		if (item->weapmodel == WEAP_HYPERBLASTER && ent->waterlevel >= 2)
 			continue;
+		if (item->weapmodel == WEAP_BFG)
+		{
+			/* Under a roof the shell bursts on it, over the bot's own head. */
+			vec3_t blast;
+			if (!BotCombat_MortarBlast(ent, ent->client->v_angle, blast))
+				continue;
+		}
 		if (item->weapmodel == WEAP_KNIFE)
 		{
 			vec3_t eye, direction;
@@ -481,7 +502,27 @@ BotCombat_Aim(edict_t *ent, const bot_combat_t *combat, const bot_weapon_t *prof
 	vec3_t aim;
 
 	VectorCopy(combat->tracked_aim, aim);
-	if (profile && profile->projectile_speed)
+	if (ent->client->pers.weapon && ent->client->pers.weapon->weapmodel == WEAP_BFG)
+	{
+		/* The strike lands on the floor under the crosshair, MORTAR_IMPACT_TIME
+		 * after the shot: aim at the feet, ahead of a runner. */
+		edict_t *enemy = &g_edicts[combat->enemy];
+		vec3_t lead, run;
+		trace_t trace;
+
+		VectorSet(run, enemy->velocity[0], enemy->velocity[1], 0);
+		VectorScale(run, MORTAR_IMPACT_TIME, run);
+		if (VectorLength(run) > 240)
+			VectorScale(run, 240 / VectorLength(run), run);
+		VectorAdd(enemy->s.origin, run, lead);
+		lead[2] = enemy->s.origin[2] + enemy->mins[2] + 4;
+		trace = gi.trace(eye, NULL, NULL, lead, ent, MASK_SHOT);
+		if (trace.fraction == 1 || trace.ent == enemy)
+			VectorCopy(lead, aim);
+		else
+			aim[2] = enemy->s.origin[2] + enemy->mins[2] + 4;
+	}
+	else if (profile && profile->projectile_speed)
 	{
 		edict_t *enemy = &g_edicts[combat->enemy];
 		vec3_t lead;
@@ -650,6 +691,19 @@ BotCombat_Run(edict_t *ent, bot_combat_t *combat, edict_t *perch)
 				AngleVectors(angles, forward, NULL, NULL);
 				if (!BotCombat_KnifeReach(ent, opponent, eye, forward))
 					cmd.buttons &= ~BUTTON_ATTACK;
+			}
+			else if (weapon->weapmodel == WEAP_BFG)
+			{
+				/* Hold the shot if its blast would reach this bot or its team. */
+				vec3_t blast;
+				BotCombat_MortarBlast(ent, angles, blast);
+				if (!BotCombat_ClearBlast(ent, blast, MORTAR_DAMAGE_RADIUS))
+				{
+					cmd.buttons &= ~BUTTON_ATTACK;
+					if (BotCombat_DetailedLog())
+						gi.dprintf("bot_combat mortar_hold slot=%d blast=%.0f %.0f %.0f\n",
+							(int)(ent - g_edicts - 1), blast[0], blast[1], blast[2]);
+				}
 			}
 			if ((cmd.buttons & BUTTON_ATTACK) && !combat->attacked)
 			{
