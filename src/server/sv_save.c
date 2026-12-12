@@ -267,7 +267,12 @@ SV_CopySaveFiles(const char *src, const char *dst)
 	qboolean ok = true;
 	while (found && ok)
 	{
-		strcpy(name + len, found + len);
+		if (strlen(found + len) + len >= sizeof(name))
+		{
+			ok = false;
+			break;
+		}
+		Q_strlcpy(name + len, found + len, sizeof(name) - len);
 
 		Com_sprintf(name2, sizeof(name2), "%s/save/%s/%s",
 					FS_Gamedir(), dst, found + len);
@@ -275,9 +280,19 @@ SV_CopySaveFiles(const char *src, const char *dst)
 
 		/* change sav to sv2 */
 		l = strlen(name);
-		strcpy(name + l - 3, "sv2");
+		if (l < 3)
+		{
+			ok = false;
+			break;
+		}
+		Q_strlcpy(name + l - 3, "sv2", 4);
 		l = strlen(name2);
-		strcpy(name2 + l - 3, "sv2");
+		if (l < 3)
+		{
+			ok = false;
+			break;
+		}
+		Q_strlcpy(name2 + l - 3, "sv2", 4);
 		ok = ok && CopyFile(name, name2);
 
 		found = Sys_FindNext(0, 0);
@@ -376,7 +391,19 @@ SV_ReadLevelFile(void)
 		return;
 	}
 
-	FS_Read(sv.configstrings, sizeof(sv.configstrings), f);
+	if (FS_Read(sv.configstrings, sizeof(sv.configstrings), f) != (int)sizeof(sv.configstrings))
+	{
+		FS_FCloseFile(f);
+		Com_Printf("Failed to read %s\n", name);
+		return;
+	}
+	for (int idx = 0; idx < MAX_CONFIGSTRINGS; idx++)
+	{
+		if (idx < CS_STATUSBAR || idx >= CS_AIRACCEL - 1)
+		{
+			sv.configstrings[idx][MAX_QPATH - 1] = '\0';
+		}
+	}
 	CM_ReadPortalState(f);
 	FS_FCloseFile(f);
 

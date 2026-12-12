@@ -1,5 +1,6 @@
 /* Exercise the real game status builder across ammo-less and finite weapons. */
 #include "../../src/game/header/local.h"
+#include "../../src/common/header/pp_json.h"
 #include <assert.h>
 
 static cvar_t zero;
@@ -84,6 +85,18 @@ static void test_mine_resupply(edict_t *player)
     client->weapon_state.selected_throwable = AMMO_THROWABLE_MINE;
     G_SetStats(player);
     assert(client->ps.stats[STAT_GRENADES] == 6 && client->ps.stats[STAT_GRENADE_ICON] == 3);
+
+    /* Verify JSON parser rejects excessive nesting depth cleanly. */
+    {
+        char deep[160];
+        char err[64] = "";
+        int pos = 0;
+
+        for (int i = 0; i < 72; i++) deep[pos++] = '[';
+        for (int i = 0; i < 72; i++) deep[pos++] = ']';
+        deep[pos] = '\0';
+        assert(JSON_Parse(deep, err, sizeof(err)) == NULL);
+    }
     puts("Mine resupply, shared Demolition Pouch upgrade, inventory cap and selected-item HUD passed");
 }
 

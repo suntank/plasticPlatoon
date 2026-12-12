@@ -721,6 +721,7 @@ SpawnEntities(const char *mapname, char *entities, const char *spawnpoint)
 	{
 		g_edicts[i + 1].client = game.clients + i;
 		game.clients[i].tank = NULL;
+		game.clients[i].jeep = NULL;
 	}
 
 	ent = NULL;

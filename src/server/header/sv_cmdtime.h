@@ -18,9 +18,9 @@
 static inline int
 SV_SpendCommandTime(int *credit, int *clock, int now, int msec)
 {
-	int elapsed = *clock ? now - *clock : 0;
+	int elapsed = *clock ? (int)((unsigned int)now - (unsigned int)*clock) : 0;
 
-	*clock = now;
+	*clock = now ? now : 1;
 	*credit += elapsed > 0 ? elapsed : 0;
 
 	if (*credit > CMD_CREDIT_MAX)

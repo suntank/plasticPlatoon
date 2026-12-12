@@ -66,7 +66,7 @@ SVC_Info(void)
 	if (version != PROTOCOL_VERSION)
 	{
 		Com_sprintf(string, sizeof(string), "%s: wrong version\n",
-				hostname->string, sizeof(string));
+				hostname->string);
 	}
 	else
 	{
@@ -390,6 +390,7 @@ gotnewcl:
 	Netchan_Setup(NS_SERVER, &newcl->netchan, adr, qport);
 
 	newcl->state = cs_connected;
+	newcl->stringcmd_tokens = STRINGCMD_BURST;
 
 	SZ_Init(&newcl->datagram, newcl->datagram_buf, sizeof(newcl->datagram_buf));
 	newcl->datagram.allowoverflow = true;
@@ -421,20 +422,29 @@ Rcon_Validate(void)
 static void
 SVC_RemoteCommand(void)
 {
+	static int last_bad_rcon = 0;
 	int i;
+	int msg_len;
 	char remaining[1024];
 
 	i = Rcon_Validate();
+	msg_len = net_message.cursize > 4 ? net_message.cursize - 4 : 0;
 
 	if (i == 0)
 	{
-		Com_Printf("Bad rcon from %s:\n%s\n", NET_AdrToString(
-						net_from), net_message.data + 4);
+		int now = Sys_Milliseconds();
+		if (last_bad_rcon && (unsigned int)(now - last_bad_rcon) < 500)
+		{
+			return;
+		}
+		last_bad_rcon = now ? now : 1;
+		Com_Printf("Bad rcon from %s:\n%.*s\n", NET_AdrToString(
+						net_from), msg_len, net_message.data + 4);
 	}
 	else
 	{
-		Com_Printf("Rcon from %s:\n%s\n", NET_AdrToString(
-						net_from), net_message.data + 4);
+		Com_Printf("Rcon from %s:\n%.*s\n", NET_AdrToString(
+						net_from), msg_len, net_message.data + 4);
 	}
 
 	Com_BeginRedirect(RD_PACKET, sv_outputbuf,

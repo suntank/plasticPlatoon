@@ -3,6 +3,7 @@
  * time, and a burst of delayed packets is still honoured. */
 #include "../../src/server/header/sv_cmdtime.h"
 #include <assert.h>
+#include <limits.h>
 #include <stdio.h>
 
 /* Usercmd msec run in `seconds` by a client sending a command of `msec`
@@ -60,6 +61,17 @@ main(void)
 		assert(SV_SpendCommandTime(&credit, &clock, 100, 50) == 10);
 		assert(credit == 0);
 		assert(SV_SpendCommandTime(&credit, &clock, 100, 50) == 0);
+	}
+
+	/* unsigned wraparound across INT_MAX -> INT_MIN does not stall credit */
+	{
+		int credit = 0, clock = INT_MAX - 10;
+
+		assert(SV_SpendCommandTime(&credit, &clock, INT_MIN + 5, 16) == 16);
+		assert(clock == INT_MIN + 5);
+		clock = -10;
+		assert(SV_SpendCommandTime(&credit, &clock, 0, 10) == 10);
+		assert(clock == 1);
 	}
 
 	puts("Usercmd time is held to real time, bursts are honoured");

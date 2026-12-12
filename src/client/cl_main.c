@@ -1061,6 +1061,7 @@ CL_Shutdown(void)
 #ifdef USE_CURL
 	CL_HTTP_Cleanup(true);
 #endif
+	FS_ClearServerDownloadPaths();
 
 	CL_WriteConfiguration();
 

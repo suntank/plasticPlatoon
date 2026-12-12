@@ -889,6 +889,13 @@ IN_UpdateGamepadAxes(void)
 	joystick_left_x = joystick_left_y = joystick_right_x = joystick_right_y = 0;
 	if (cls.key_dest != key_game || cl_paused->value)
 	{
+		for (i = 0; i < SS_MAX_LOCAL_PLAYERS; ++i)
+		{
+			for (int direction = 0; direction < ARRLEN(menu_keys); ++direction)
+			{
+				IN_VirtualKeyEvent(menu_keys[direction], &left_stick[i][direction], false, i);
+			}
+		}
 		return;
 	}
 
@@ -970,12 +977,16 @@ IN_Update(void)
 						key = K_MOUSE5;
 						break;
 					default:
-						return;
+						key = 0;
+						break;
 				}
 
-				IN_DispatchKeyEvent(key,
-					  (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN),
-					  true, -1);
+				if (key)
+				{
+					IN_DispatchKeyEvent(key,
+						  (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN),
+						  true, -1);
+				}
 				break;
 
 			case SDL_EVENT_MOUSE_MOTION :
@@ -1095,6 +1106,7 @@ IN_Update(void)
 
 			case SDL_EVENT_WINDOW_FOCUS_GAINED:
 			{
+				Key_MarkAllUp();
 				S_Activate(true);
 
 				if (windowed_pauseonfocuslost->value == 2)
@@ -1342,7 +1354,8 @@ IN_Update(void)
 				break;
 
 			case SDL_EVENT_JOYSTICK_ADDED :
-				if (IN_FindGamepadIndexByInstanceId(event.jdevice.which) < 0 &&
+				if (countdown_reason != REASON_GYROCALIBRATION &&
+					IN_FindGamepadIndexByInstanceId(event.jdevice.which) < 0 &&
 					IN_HasFreeGamepadSlot())
 				{
 					// Briefly debounce composite devices, but never skip a new controller.
@@ -1357,13 +1370,13 @@ IN_Update(void)
 				{
 					break;
 				}
-				if (event.jbattery.percent <= 20)
-				{
-					Com_Printf("WARNING: Gamepad battery Low, it is recommended to connect it by cable.\n");
-				}
-				else if (event.jbattery.percent <= 1)
+				if (event.jbattery.percent >= 0 && event.jbattery.percent <= 1)
 				{
 					SCR_CenterPrint("ALERT: Gamepad battery almost Empty.\n");
+				}
+				else if (event.jbattery.percent >= 0 && event.jbattery.percent <= 20)
+				{
+					Com_Printf("WARNING: Gamepad battery Low, it is recommended to connect it by cable.\n");
 				}
 				break;
 
@@ -2371,7 +2384,7 @@ IN_Controller_Init(qboolean notify_user)
 		Com_Printf("Controller haptics unavailable: %s.\n", SDL_GetError());
 	}
 
-	int numjoysticks;
+	int numjoysticks = 0;
 	const SDL_JoystickID *joysticks = SDL_GetJoysticks(&numjoysticks);
 
 	if (joysticks != NULL)
@@ -2380,7 +2393,7 @@ IN_Controller_Init(qboolean notify_user)
 	}
 
 
-	if (numjoysticks == 0)
+	if (!joysticks || numjoysticks <= 0)
 	{
 		joystick_haptic = SDL_OpenHapticFromMouse();
 
@@ -2421,7 +2434,11 @@ IN_Controller_Init(qboolean notify_user)
 		}
 
 		const char* joystick_name = SDL_GetJoystickName(joystick);
-		const int name_len = strlen(joystick_name);
+		if (!joystick_name)
+		{
+			joystick_name = "";
+		}
+		const int name_len = (int)strlen(joystick_name);
 
 		Com_Printf ("Trying joystick %d, '%s'\n", i+1, joystick_name);
 
@@ -2503,50 +2520,57 @@ IN_Controller_Init(qboolean notify_user)
 			}
 
 			show_gamepad = true;
-			Com_Printf("Enabled as Gamepad, settings:\n%s\n",
-				   SDL_GetGamepadMapping(opened_controller));
+			{
+				char *mapping = SDL_GetGamepadMapping(opened_controller);
+				Com_Printf("Enabled as Gamepad, settings:\n%s\n",
+					mapping ? mapping : "(none)");
+				SDL_free(mapping);
+			}
 
 #ifndef NO_SDL_GYRO
 
-			const qboolean found_gyro =
-				(SDL_GamepadHasSensor(opened_controller, SDL_SENSOR_GYRO)
-				&& SDL_SetGamepadSensorEnabled(
-					opened_controller, SDL_SENSOR_GYRO, true));
-
-			const qboolean found_accel =
-				(SDL_GamepadHasSensor(opened_controller, SDL_SENSOR_ACCEL)
-				&& SDL_SetGamepadSensorEnabled(
-					opened_controller, SDL_SENSOR_ACCEL, true));
-
-			if ((opened_controller == controller) && found_gyro && found_accel)
+			if (opened_controller == controller)
 			{
-				show_gyro = true;
-				Com_Printf("Sensors enabled: Gyro at %.2f Hz, Accelerometer at %.2f Hz\n",
-					SDL_GetGamepadSensorDataRate(opened_controller, SDL_SENSOR_GYRO),
-					SDL_GetGamepadSensorDataRate(opened_controller, SDL_SENSOR_ACCEL));
-			}
-			else if (opened_controller == controller)
-			{
-				if (!found_gyro)
+				const qboolean found_gyro =
+					(SDL_GamepadHasSensor(opened_controller, SDL_SENSOR_GYRO)
+					&& SDL_SetGamepadSensorEnabled(
+						opened_controller, SDL_SENSOR_GYRO, true));
+
+				const qboolean found_accel =
+					(SDL_GamepadHasSensor(opened_controller, SDL_SENSOR_ACCEL)
+					&& SDL_SetGamepadSensorEnabled(
+						opened_controller, SDL_SENSOR_ACCEL, true));
+
+				if (found_gyro && found_accel)
 				{
-					Com_Printf("Gyro sensor not found.\n");
+					show_gyro = true;
+					Com_Printf("Sensors enabled: Gyro at %.2f Hz, Accelerometer at %.2f Hz\n",
+						SDL_GetGamepadSensorDataRate(opened_controller, SDL_SENSOR_GYRO),
+						SDL_GetGamepadSensorDataRate(opened_controller, SDL_SENSOR_ACCEL));
+				}
+				else
+				{
+					if (!found_gyro)
+					{
+						Com_Printf("Gyro sensor not found.\n");
+					}
+
+					if (!found_accel)
+					{
+						Com_Printf("Accelerometer sensor not found.\n");
+					}
+
+					// Both were required for gyro support, so disable them completely.
+					SDL_SetGamepadSensorEnabled(opened_controller, SDL_SENSOR_GYRO, false);
+					SDL_SetGamepadSensorEnabled(opened_controller, SDL_SENSOR_ACCEL, false);
 				}
 
-				if (!found_accel)
+				bool hasLED = SDL_GetBooleanProperty(SDL_GetGamepadProperties(opened_controller),
+					SDL_PROP_JOYSTICK_CAP_RGB_LED_BOOLEAN, false);
+				if (hasLED)
 				{
-					Com_Printf("Accelerometer sensor not found.\n");
+					SDL_SetGamepadLED(opened_controller, 0, 80, 0);	// green light
 				}
-
-				// Both were required for gyro support, so disable them completely.
-				SDL_SetGamepadSensorEnabled(opened_controller, SDL_SENSOR_GYRO, false);
-				SDL_SetGamepadSensorEnabled(opened_controller, SDL_SENSOR_ACCEL, false);
-			}
-
-			bool hasLED = SDL_GetBooleanProperty(SDL_GetGamepadProperties(opened_controller),
-				SDL_PROP_JOYSTICK_CAP_RGB_LED_BOOLEAN, false);
-			if ((opened_controller == controller) && hasLED)
-			{
-				SDL_SetGamepadLED(opened_controller, 0, 80, 0);	// green light
 			}
 
 #endif	// !NO_SDL_GYRO
@@ -2554,32 +2578,32 @@ IN_Controller_Init(qboolean notify_user)
 			if (opened_controller == controller)
 			{
 				joystick_haptic = SDL_OpenHapticFromJoystick(SDL_GetGamepadJoystick(opened_controller));
-			}
 
-			if (joystick_haptic &&
-				(SDL_GetHapticFeatures(joystick_haptic) & SDL_HAPTIC_SINE) == 0)
-			{
-				/* Disable haptic for joysticks without SINE */
-				SDL_CloseHaptic(joystick_haptic);
-				joystick_haptic = NULL;
-			}
+				if (joystick_haptic &&
+					(SDL_GetHapticFeatures(joystick_haptic) & SDL_HAPTIC_SINE) == 0)
+				{
+					/* Disable haptic for joysticks without SINE */
+					SDL_CloseHaptic(joystick_haptic);
+					joystick_haptic = NULL;
+				}
 
-			if (joystick_haptic)
-			{
-				IN_Haptic_Effects_Info();
-				show_haptic = true;
-			}
+				if (joystick_haptic)
+				{
+					IN_Haptic_Effects_Info();
+					show_haptic = true;
+				}
 
-			bool hasRumble = SDL_GetBooleanProperty(SDL_GetGamepadProperties(opened_controller),
-				SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
-			if ((opened_controller == controller) && hasRumble)
-			{
-				show_haptic = true;
-				Com_Printf("Rumble support available.\n");
-			}
-			else
-			{
-				Com_Printf("Gamepad doesn't support rumble.\n");
+				bool hasRumble = SDL_GetBooleanProperty(SDL_GetGamepadProperties(opened_controller),
+					SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
+				if (hasRumble)
+				{
+					show_haptic = true;
+					Com_Printf("Rumble support available.\n");
+				}
+				else
+				{
+					Com_Printf("Gamepad doesn't support rumble.\n");
+				}
 			}
 
 		}
@@ -2736,7 +2760,7 @@ IN_Init(void)
 
 	if (!SDL_WasInit(SDL_INIT_EVENTS))
 	{
-		if ((SDL_InitSubSystem(SDL_INIT_EVENTS)) != 0)
+		if (!SDL_InitSubSystem(SDL_INIT_EVENTS))
 		{
 			Com_Error(ERR_FATAL, "Couldn't initialize SDL event subsystem:%s\n", SDL_GetError());
 		}
@@ -2842,13 +2866,20 @@ IN_GetClipboardText(char *out, size_t n)
 {
 	char *s = SDL_GetClipboardText();
 
-	if (!s || *s == '\0')
+	if (!out || n == 0)
 	{
-		*out = '\0';
+		SDL_free(s);
 		return;
 	}
 
-	Q_strlcpy(out, s, n - 1);
+	if (!s || *s == '\0')
+	{
+		*out = '\0';
+		SDL_free(s);
+		return;
+	}
+
+	Q_strlcpy(out, s, n);
 
 	SDL_free(s);
 }

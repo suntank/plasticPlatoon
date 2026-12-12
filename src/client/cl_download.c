@@ -200,11 +200,16 @@ CL_RequestNextDownload(void)
 				/* checking for skins in the model */
 				if (!precache_model)
 				{
-					FS_LoadFile(cl.configstrings[precache_check],
+					int model_len = FS_LoadFile(cl.configstrings[precache_check],
 							(void **)&precache_model);
 
-					if (!precache_model)
+					if (!precache_model || model_len < (int)sizeof(dmdl_t))
 					{
+						if (precache_model)
+						{
+							FS_FreeFile(precache_model);
+							precache_model = 0;
+						}
 						precache_model_skin = 0;
 						precache_check++;
 						continue; /* couldn't load it */
@@ -223,8 +228,14 @@ CL_RequestNextDownload(void)
 
 					pheader = (dmdl_t *)precache_model;
 
-					if (LittleLong(pheader->version) != ALIAS_VERSION)
+					int num_skins = LittleLong(pheader->num_skins);
+					int ofs_skins = LittleLong(pheader->ofs_skins);
+					if (LittleLong(pheader->version) != ALIAS_VERSION ||
+						num_skins < 0 || ofs_skins < 0 || ofs_skins > model_len ||
+						num_skins > (model_len - ofs_skins) / MAX_SKINNAME)
 					{
+						FS_FreeFile(precache_model);
+						precache_model = 0;
 						precache_check++;
 						precache_model_skin = 0;
 						continue; /* couldn't load it */
@@ -235,9 +246,13 @@ CL_RequestNextDownload(void)
 
 				while (precache_model_skin - 1 < LittleLong(pheader->num_skins))
 				{
-					if (!CL_CheckOrDownloadFile((char *)precache_model +
-								LittleLong(pheader->ofs_skins) +
-								(precache_model_skin - 1) * MAX_SKINNAME))
+					char skinname[MAX_SKINNAME];
+					const char *raw_skin = (char *)precache_model +
+						LittleLong(pheader->ofs_skins) +
+						(precache_model_skin - 1) * MAX_SKINNAME;
+					memcpy(skinname, raw_skin, MAX_SKINNAME - 1);
+					skinname[MAX_SKINNAME - 1] = '\0';
+					if (!CL_CheckOrDownloadFile(skinname))
 					{
 						precache_model_skin++;
 						return; /* started a download */
@@ -365,7 +380,7 @@ CL_RequestNextDownload(void)
 					p = cl.configstrings[CS_PLAYERSKINS + i];
 				}
 
-				strcpy(model, p);
+				Q_strlcpy(model, p, sizeof(model));
 
 				p = strchr(model, '/');
 
@@ -377,7 +392,7 @@ CL_RequestNextDownload(void)
 				if (p)
 				{
 					*p++ = 0;
-					strcpy(skin, p);
+					Q_strlcpy(skin, p, sizeof(skin));
 				}
 
 				else
@@ -608,15 +623,18 @@ CL_RequestNextDownload(void)
 void
 CL_DownloadFileName(char *dest, int destlen, char *fn)
 {
-	if (strncmp(fn, "players", 7) == 0)
+	const char *dlroot = FS_ServerDownloadDir();
+
+	if (!dlroot || !dlroot[0])
 	{
-		Com_sprintf(dest, destlen, "%s/%s", BASEDIRNAME, fn);
+		if (destlen > 0)
+		{
+			dest[0] = '\0';
+		}
+		return;
 	}
 
-	else
-	{
-		Com_sprintf(dest, destlen, "%s/%s", FS_Gamedir(), fn);
-	}
+	Com_sprintf(dest, destlen, "%s/%s", dlroot, fn);
 }
 
 /*
@@ -626,21 +644,50 @@ CL_DownloadFileName(char *dest, int destlen, char *fn)
 static qboolean
 CL_DownloadFilter(const char *filename)
 {
+	static const char *const allowed_exts[] = {
+		".bsp", ".md2", ".sp2", ".wal", ".pcx", ".tga", ".png", ".jpg", ".jpeg",
+		".wav", ".ogg", ".ent", ".lit", ".loc", ".txt", ".pak", ".pk2", ".pk3", ".zip"
+	};
+	const char *ext;
+	qboolean allowed_ext = false;
+
+	if (!filename || !filename[0])
+	{
+		return true;
+	}
+
 	if (FS_LoadFile((char *) filename, NULL) != -1)
 	{
 		/* it exists, no need to download */
 		return true;
 	}
 
-	if (strstr(filename, "..") || strchr(filename, ':') || (*filename == '.') || (*filename == '/'))
+	if (strstr(filename, "..") || strchr(filename, '\\') || strchr(filename, ':') ||
+		(*filename == '.') || (*filename == '/'))
 	{
-		Com_Printf("Refusing to download a path containing '..' or ':' or starting with '.' or '/': %s\n", filename);
+		Com_Printf("Refusing to download unsafe path: %s\n", filename);
 		return true;
 	}
 
-	if (strstr(filename, ".dll") || strstr(filename, ".dylib") || strstr(filename, ".so"))
+	ext = strrchr(filename, '.');
+	if (!ext)
 	{
-		Com_Printf("Refusing to download a path containing '.dll', '.dylib' or '.so': %s\n", filename);
+		Com_Printf("Refusing to download path without extension: %s\n", filename);
+		return true;
+	}
+
+	for (size_t i = 0; i < ARRLEN(allowed_exts); i++)
+	{
+		if (!Q_stricmp(ext, allowed_exts[i]))
+		{
+			allowed_ext = true;
+			break;
+		}
+	}
+
+	if (!allowed_ext)
+	{
+		Com_Printf("Refusing to download disallowed file type: %s\n", filename);
 		return true;
 	}
 
@@ -671,15 +718,23 @@ CL_CheckOrDownloadFile(const char *filename)
 {
 	FILE *fp;
 	char name[MAX_OSPATH];
+	char clean_name[MAX_OSPATH];
 	char *ptr;
 
+	if (!FS_ServerDownloadDir()[0])
+	{
+		return true;
+	}
+
+	Q_strlcpy(clean_name, filename, sizeof(clean_name));
+
 	/* fix backslashes - this is mostly für UNIX comaptiblity */
-	while ((ptr = strchr(filename, '\\')))
+	while ((ptr = strchr(clean_name, '\\')))
 	{
 		*ptr = '/';
 	}
 
-	if (CL_DownloadFilter(filename))
+	if (CL_DownloadFilter(clean_name))
 	{
 		return true;
 	}
@@ -687,7 +742,7 @@ CL_CheckOrDownloadFile(const char *filename)
 #ifdef USE_CURL
 	if (!forceudp)
 	{
-		if (CL_QueueHTTPDownload(filename, gamedirForFilelist))
+		if (CL_QueueHTTPDownload(clean_name, gamedirForFilelist))
 		{
 			/* We return true so that the precache check
 			   keeps feeding us more files. Since we have
@@ -729,7 +784,7 @@ CL_CheckOrDownloadFile(const char *filename)
 		}
 	}
 #endif
-	Q_strlcpy(cls.downloadname, filename, sizeof(cls.downloadname));
+	Q_strlcpy(cls.downloadname, clean_name, sizeof(cls.downloadname));
 
 	/* download to a temp name, and only rename
 	   to the real name when done, so if interrupted
@@ -785,21 +840,34 @@ CL_Download_f(void)
 		return;
 	}
 
+	if (!FS_ServerDownloadDir()[0])
+	{
+		Com_Printf("No remote download directory active.\n");
+		return;
+	}
+
 	Com_sprintf(filename, sizeof(filename), "%s", Cmd_Argv(1));
+	for (char *p = filename; *p; p++)
+	{
+		if (*p == '\\')
+		{
+			*p = '/';
+		}
+	}
 
 	if (CL_DownloadFilter(filename))
 	{
 		return;
 	}
 
-	strcpy(cls.downloadname, filename);
+	Q_strlcpy(cls.downloadname, filename, sizeof(cls.downloadname));
 	Com_Printf("Downloading %s\n", cls.downloadname);
 
 	/* download to a temp name, and only rename
 	   to the real name when done, so if interrupted
 	   a runt file wont be left */
 	COM_StripExtension(cls.downloadname, cls.downloadtempname);
-	strcat(cls.downloadtempname, ".tmp");
+	Q_strlcat(cls.downloadtempname, ".tmp", sizeof(cls.downloadtempname));
 
 	MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
 	MSG_WriteString(&cls.netchan.message, va("download %s", cls.downloadname));
@@ -844,7 +912,15 @@ CL_ParseDownload(void)
 			second_try = true;
 		}
 
+		cls.downloadname[0] = 0;
+		cls.downloadtempname[0] = 0;
 		CL_RequestNextDownload();
+		return;
+	}
+
+	if (!cls.downloadname[0] || size < 0 || size > net_message.cursize - net_message.readcount)
+	{
+		Com_Error(ERR_DROP, "%s: bad download packet (size=%d)", __func__, size);
 		return;
 	}
 
@@ -863,6 +939,8 @@ CL_ParseDownload(void)
 		{
 			net_message.readcount += size;
 			Com_Printf("Failed to open %s\n", cls.downloadtempname);
+			cls.downloadname[0] = 0;
+			cls.downloadtempname[0] = 0;
 			CL_RequestNextDownload();
 			return;
 		}
@@ -899,6 +977,8 @@ CL_ParseDownload(void)
 
 		cls.download = NULL;
 		cls.downloadpercent = 0;
+		cls.downloadname[0] = 0;
+		cls.downloadtempname[0] = 0;
 
 		/* get another file if needed */
 		CL_RequestNextDownload();

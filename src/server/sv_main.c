@@ -155,12 +155,17 @@ SV_CalcPings(void)
 	{
 		cl = &svs.clients[i];
 
-		if (cl->state != cs_spawned)
+		if (cl->state < cs_connected)
 		{
 			continue;
 		}
 
 		SV_ClientHousekeeping(cl);
+
+		if (cl->state != cs_spawned)
+		{
+			continue;
+		}
 
 		total = 0;
 		count = 0;
@@ -190,6 +195,11 @@ SV_ReadPackets(void)
 
 	while (NET_GetPacket(NS_SERVER, &net_from, &net_message))
 	{
+		if (net_message.cursize < 4)
+		{
+			continue;
+		}
+
 		/* check for connectionless packet (0xffffffff) first */
 		if (*(int *)net_message.data == -1)
 		{

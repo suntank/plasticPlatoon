@@ -88,16 +88,28 @@ SZ_Print(sizebuf_t *buf, const char *data)
 	{
 		if (buf->data[buf->cursize - 1])
 		{
-			memcpy((byte *)SZ_GetSpace(buf, len), data, len); /* no trailing 0 */
+			byte *dst = (byte *)SZ_GetSpace(buf, len);
+			if (!buf->overflowed)
+			{
+				memcpy(dst, data, len); /* no trailing 0 */
+			}
 		}
 		else
 		{
-			memcpy((byte *)SZ_GetSpace(buf, len - 1) - 1, data, len); /* write over trailing 0 */
+			byte *dst = (byte *)SZ_GetSpace(buf, len - 1);
+			if (!buf->overflowed)
+			{
+				memcpy(dst - 1, data, len); /* write over trailing 0 */
+			}
 		}
 	}
 	else
 	{
-		memcpy((byte *)SZ_GetSpace(buf, len), data, len);
+		byte *dst = (byte *)SZ_GetSpace(buf, len);
+		if (!buf->overflowed)
+		{
+			memcpy(dst, data, len);
+		}
 	}
 }
 

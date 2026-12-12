@@ -169,6 +169,12 @@ json_parse_string_into(json_parser_t *p, char *buf, int buf_size)
 				case 't': buf[i++] = '\t'; break;
 				case 'u':
 					/* Skip unicode escapes, just put a placeholder */
+					if (p->pos + 4 > p->len)
+					{
+						buf[i] = '\0';
+						json_error(p, "Truncated unicode escape");
+						return false;
+					}
 					buf[i++] = '?';
 					p->pos += 4;
 					break;
@@ -221,7 +227,7 @@ json_parse_number(json_parser_t *p)
 	while (p->pos < p->len && i < 63)
 	{
 		c = p->text[p->pos];
-		if (isdigit(c) || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E')
+		if (isdigit((unsigned char)c) || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E')
 		{
 			buf[i++] = c;
 			p->pos++;
@@ -267,6 +273,10 @@ json_parse_literal(json_parser_t *p)
 			val->type = JSON_BOOL;
 			val->bool_val = true;
 		}
+		else
+		{
+			json_error(p, "Out of memory");
+		}
 		return val;
 	}
 
@@ -279,6 +289,10 @@ json_parse_literal(json_parser_t *p)
 			val->type = JSON_BOOL;
 			val->bool_val = false;
 		}
+		else
+		{
+			json_error(p, "Out of memory");
+		}
 		return val;
 	}
 
@@ -289,6 +303,10 @@ json_parse_literal(json_parser_t *p)
 		if (val)
 		{
 			val->type = JSON_NULL;
+		}
+		else
+		{
+			json_error(p, "Out of memory");
 		}
 		return val;
 	}
@@ -303,14 +321,22 @@ json_parse_array(json_parser_t *p)
 	json_value_t *val;
 	json_value_t *child;
 
+	if (p->depth >= JSON_MAX_DEPTH)
+	{
+		json_error(p, "Maximum JSON nesting depth exceeded");
+		return NULL;
+	}
+
 	if (!json_expect(p, '['))
 	{
 		return NULL;
 	}
 
+	p->depth++;
 	val = json_alloc_value();
 	if (!val)
 	{
+		p->depth--;
 		json_error(p, "Out of memory");
 		return NULL;
 	}
@@ -319,6 +345,7 @@ json_parse_array(json_parser_t *p)
 	if (json_peek(p) == ']')
 	{
 		json_consume(p);
+		p->depth--;
 		return val;
 	}
 
@@ -327,6 +354,7 @@ json_parse_array(json_parser_t *p)
 		child = json_parse_value(p);
 		if (!child)
 		{
+			p->depth--;
 			JSON_Free(val);
 			return NULL;
 		}
@@ -335,7 +363,9 @@ json_parse_array(json_parser_t *p)
 		{
 			if (!json_grow_children(val))
 			{
+				p->depth--;
 				json_error(p, "Too many array elements");
+				JSON_Free(child);
 				JSON_Free(val);
 				return NULL;
 			}
@@ -357,10 +387,12 @@ json_parse_array(json_parser_t *p)
 
 	if (!json_expect(p, ']'))
 	{
+		p->depth--;
 		JSON_Free(val);
 		return NULL;
 	}
 
+	p->depth--;
 	return val;
 }
 
@@ -371,14 +403,22 @@ json_parse_object(json_parser_t *p)
 	json_value_t *child;
 	char key[JSON_MAX_KEY];
 
+	if (p->depth >= JSON_MAX_DEPTH)
+	{
+		json_error(p, "Maximum JSON nesting depth exceeded");
+		return NULL;
+	}
+
 	if (!json_expect(p, '{'))
 	{
 		return NULL;
 	}
 
+	p->depth++;
 	val = json_alloc_value();
 	if (!val)
 	{
+		p->depth--;
 		json_error(p, "Out of memory");
 		return NULL;
 	}
@@ -387,6 +427,7 @@ json_parse_object(json_parser_t *p)
 	if (json_peek(p) == '}')
 	{
 		json_consume(p);
+		p->depth--;
 		return val;
 	}
 
@@ -395,12 +436,14 @@ json_parse_object(json_parser_t *p)
 		/* Parse key */
 		if (!json_parse_string_into(p, key, JSON_MAX_KEY))
 		{
+			p->depth--;
 			JSON_Free(val);
 			return NULL;
 		}
 
 		if (!json_expect(p, ':'))
 		{
+			p->depth--;
 			JSON_Free(val);
 			return NULL;
 		}
@@ -409,6 +452,7 @@ json_parse_object(json_parser_t *p)
 		child = json_parse_value(p);
 		if (!child)
 		{
+			p->depth--;
 			JSON_Free(val);
 			return NULL;
 		}
@@ -420,8 +464,9 @@ json_parse_object(json_parser_t *p)
 		{
 			if (!json_grow_children(val))
 			{
+				p->depth--;
 				json_error(p, "Too many object members");
-				free(child);
+				JSON_Free(child);
 				JSON_Free(val);
 				return NULL;
 			}
@@ -443,10 +488,12 @@ json_parse_object(json_parser_t *p)
 
 	if (!json_expect(p, '}'))
 	{
+		p->depth--;
 		JSON_Free(val);
 		return NULL;
 	}
 
+	p->depth--;
 	return val;
 }
 

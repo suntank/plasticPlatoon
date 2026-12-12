@@ -168,6 +168,11 @@ COM_BlockSequenceCRCByte(const byte *base, int length, int sequence)
 		Sys_Error("sequence < 0, this shouldn't happen\n");
 	}
 
+	if (length < 0)
+	{
+		return 0;
+	}
+
 	p = chktbl + (sequence % (sizeof(chktbl) - 4));
 
 	if (length > 60)

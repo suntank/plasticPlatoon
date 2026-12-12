@@ -715,6 +715,7 @@ typedef enum
 
 void FS_DPrintf(const char *format, ...);
 int FS_FOpenFile(const char *name, fileHandle_t *f, qboolean gamedir_only);
+int FS_FOpenFileTrusted(const char *name, fileHandle_t *f, qboolean gamedir_only);
 void FS_FCloseFile(fileHandle_t f);
 int FS_Read(void *buffer, int size, fileHandle_t f);
 int FS_FRead(void *buffer, int size, int count, fileHandle_t f);
@@ -735,8 +736,13 @@ void FS_BuildGameSpecificSearchPath(const char *dir);
 const char *FS_Gamedir(void);
 const char *FS_NextPath(const char *prevpath);
 int FS_LoadFile(const char *path, void **buffer);
+int FS_LoadFileTrusted(const char *path, void **buffer);
 qboolean FS_FileInGamedir(const char *file);
 qboolean FS_AddPAKFromGamedir(const char *pak);
+void FS_SetServerDownloadDir(const char *serverKey);
+void FS_ClearServerDownloadPaths(void);
+const char *FS_ServerDownloadDir(void);
+qboolean FS_AddServerDownloadPAK(const char *pak);
 const char* FS_GetNextRawPath(const char* lastRawPath);
 char **FS_ListMods(int *nummods);
 

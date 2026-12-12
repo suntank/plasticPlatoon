@@ -1145,11 +1145,13 @@ extern int ZEXPORT unzLocateFile(unzFile file, const char *szFileName, int iCase
     while (err == UNZ_OK)
     {
         char szCurrentFileName[UNZ_MAXFILENAMEINZIP+1];
+        szCurrentFileName[UNZ_MAXFILENAMEINZIP] = '\0';
         err = unzGetCurrentFileInfo64(file,NULL,
                                     szCurrentFileName,sizeof(szCurrentFileName)-1,
                                     NULL,0,NULL,0);
         if (err == UNZ_OK)
         {
+            szCurrentFileName[UNZ_MAXFILENAMEINZIP] = '\0';
             if (unzStringFileNameCompare(szCurrentFileName,
                                             szFileName,iCaseSensitivity)==0)
                 return UNZ_OK;

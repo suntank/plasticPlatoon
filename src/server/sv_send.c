@@ -80,7 +80,7 @@ void
 SV_BroadcastPrintf(int level, const char *fmt, ...)
 {
 	va_list argptr;
-	char string[2048];
+	char string[MAX_MSGLEN - 16];
 	client_t *cl;
 	int i;
 
@@ -731,15 +731,14 @@ SV_NextDemoChunk(byte *msgbuf)
 
 	n = LittleLong(n);
 
-	if (n == -1)
+	if (n < 0 || n > MAX_MSGLEN)
 	{
+		if (n != -1)
+		{
+			Com_Error(ERR_DROP,
+					"SV_SendClientMessages: bad msglen %d", n);
+		}
 		return -1;
-	}
-
-	if (n > MAX_MSGLEN)
-	{
-		Com_Error(ERR_DROP,
-				"SV_SendClientMessages: msglen > MAX_MSGLEN");
 	}
 
 	r = FS_FRead(msgbuf, n, 1, sv.demofile);

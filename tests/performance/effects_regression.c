@@ -85,6 +85,9 @@ struct image_s *CL_PlayerLinkedWeaponSkin(const clientinfo_t *owner, const clien
 struct sfx_s *S_RegisterSound(const char *name) { snprintf(last_sound_name,sizeof(last_sound_name),"%s",name); return (struct sfx_s *)(uintptr_t)1; }
 void CL_StartBriefingSubtitles(int sound_num) { (void)sound_num; }
 const pp_ladder_aim_t *CL_ViewLadderAim(int local_index) { (void)local_index; return NULL; }
+void SCR_DrawViewportLayout(char *layout, const frame_t *frame, int playernum, int left, int top, int width, int height) { (void)layout; (void)frame; (void)playernum; (void)left; (void)top; (void)width; (void)height; }
+void SCR_DrawCenterStringInRect(const char *str, int left, int top, int width, int height, float scale) { (void)str; (void)left; (void)top; (void)width; (void)height; (void)scale; }
+void SCR_CheckDrawPrimaryCenterStringInRect(int left, int top, int width, int height, float scale) { (void)left; (void)top; (void)width; (void)height; (void)scale; }
 void S_StartSound(vec3_t org, int entnum, int channel, struct sfx_s *sfx, float volume, float attenuation, float offset)
 {
     (void)org; (void)entnum; (void)sfx; (void)volume; (void)attenuation;
@@ -119,6 +122,7 @@ byte *CM_ClusterPHS(int cluster) { (void)cluster; return &test_pvs; }
 qboolean CM_AreasConnected(int a, int b) { (void)a; return connected_areas[b]; }
 cvar_t *Cvar_Get(const char *name, const char *value, int flags) { (void)name;(void)value;(void)flags; return &zero; }
 int FS_FOpenFile(const char *name, fileHandle_t *f, qboolean game_only) { (void)name; (void)f; (void)game_only; return -1; }
+int FS_FOpenFileTrusted(const char *name, fileHandle_t *f, qboolean game_only) { return FS_FOpenFile(name, f, game_only); }
 void FS_FCloseFile(fileHandle_t f) { (void)f; }
 const char *FS_GetFilenameForHandle(fileHandle_t f) { (void)f; return NULL; }
 int FS_LoadFile(const char *path, void **buffer)
@@ -132,6 +136,7 @@ int FS_LoadFile(const char *path, void **buffer)
     assert(fread(*buffer,1,(size_t)size,f)==(size_t)size); fclose(f);
     ((char *)*buffer)[size]='\0'; return (int)size;
 }
+int FS_LoadFileTrusted(const char *path, void **buffer) { return FS_LoadFile(path, buffer); }
 void FS_FreeFile(void *buffer) { free(buffer); }
 void *Z_Realloc(void *ptr,int size) { (void)ptr; (void)size; assert(!"fixture entity buffers are preallocated"); return NULL; }
 centity_t *CL_AllocEntity(int entnum) { assert(entnum>=0 && entnum<cl_numentities); return &cl_entities[entnum]; }

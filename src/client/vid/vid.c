@@ -322,6 +322,16 @@ const char* lib_ext = "so";
 static void
 VID_GetRendererLibPath(const char *renderer, char *path, size_t len)
 {
+	if (!renderer || !renderer[0] ||
+		strchr(renderer, '/') || strchr(renderer, '\\') ||
+		strchr(renderer, ':') || strstr(renderer, ".."))
+	{
+		if (len > 0)
+		{
+			path[0] = '\0';
+		}
+		return;
+	}
 	snprintf(path, len, "%sref_%s.%s", Sys_GetBinaryDir(), renderer, lib_ext);
 }
 

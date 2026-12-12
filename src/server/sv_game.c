@@ -262,7 +262,12 @@ PF_Configstring(int index, char *val)
 	}
 
 	/* change the string in sv */
-	strcpy(sv.configstrings[index], val);
+	{
+		size_t max_len = (index >= CS_STATUSBAR && index < CS_AIRACCEL) ?
+			(size_t)(CS_AIRACCEL - index) * sizeof(sv.configstrings[0]) :
+			sizeof(sv.configstrings[0]);
+		Q_strlcpy(sv.configstrings[index], val, max_len);
+	}
 
 	if (sv.state != ss_loading)
 	{

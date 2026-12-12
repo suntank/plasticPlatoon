@@ -682,7 +682,7 @@ CL_LoadMuzzleFlashConfig(void)
 
 	mflash_config_source[0] = '\0';
 
-	open_len = FS_FOpenFile("tuning/default.json", &f, false);
+	open_len = FS_FOpenFileTrusted("tuning/default.json", &f, false);
 	if (open_len > 0)
 	{
 		resolved_path = FS_GetFilenameForHandle(f);
@@ -695,7 +695,7 @@ CL_LoadMuzzleFlashConfig(void)
 	}
 
 	/* Try to load from tuning directory */
-	len = FS_LoadFile("tuning/default.json", (void **)&buffer);
+	len = FS_LoadFileTrusted("tuning/default.json", (void **)&buffer);
 	if (len <= 0 || !buffer)
 	{
 		Com_DPrintf("Muzzle flash: No tuning/default.json found, using defaults\n");

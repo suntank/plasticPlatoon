@@ -909,6 +909,13 @@ IN_UpdateGamepadAxes(void)
 	joystick_left_x = joystick_left_y = joystick_right_x = joystick_right_y = 0;
 	if (cls.key_dest != key_game || cl_paused->value)
 	{
+		for (i = 0; i < SS_MAX_LOCAL_PLAYERS; ++i)
+		{
+			for (int direction = 0; direction < ARRLEN(menu_keys); ++direction)
+			{
+				IN_VirtualKeyEvent(menu_keys[direction], &left_stick[i][direction], false, i);
+			}
+		}
 		return;
 	}
 
@@ -990,10 +997,14 @@ IN_Update(void)
 						key = K_MOUSE5;
 						break;
 					default:
-						return;
+						key = 0;
+						break;
 				}
 
-				IN_DispatchKeyEvent(key, (event.type == SDL_MOUSEBUTTONDOWN), true, -1);
+				if (key)
+				{
+					IN_DispatchKeyEvent(key, (event.type == SDL_MOUSEBUTTONDOWN), true, -1);
+				}
 				break;
 
 			case SDL_MOUSEMOTION:
@@ -1364,7 +1375,8 @@ IN_Update(void)
 				break;
 
 			case SDL_JOYDEVICEADDED:
-				if (IN_FindGamepadIndexByInstanceId(SDL_JoystickGetDeviceInstanceID(event.jdevice.which)) < 0 &&
+				if (countdown_reason != REASON_GYROCALIBRATION &&
+					IN_FindGamepadIndexByInstanceId(SDL_JoystickGetDeviceInstanceID(event.jdevice.which)) < 0 &&
 					IN_HasFreeGamepadSlot())
 				{
 					// Briefly debounce composite devices, but never skip a new controller.
@@ -2449,6 +2461,10 @@ IN_Controller_Init(qboolean notify_user)
 		}
 
 		joystick_name = SDL_JoystickName(joystick);
+		if (!joystick_name)
+		{
+			joystick_name = "";
+		}
 		name_len = strlen(joystick_name);
 
 		Com_Printf ("Trying joystick %d, '%s'\n", i+1, joystick_name);
@@ -2530,52 +2546,59 @@ IN_Controller_Init(qboolean notify_user)
 			}
 
 			show_gamepad = true;
-			Com_Printf("Enabled as Game Controller, settings:\n%s\n",
-				SDL_GameControllerMapping(opened_controller));
+			{
+				char *mapping = SDL_GameControllerMapping(opened_controller);
+				Com_Printf("Enabled as Game Controller, settings:\n%s\n",
+					mapping ? mapping : "(none)");
+				SDL_free(mapping);
+			}
 
 #ifndef NO_SDL_GYRO
 
-			const qboolean found_gyro =
-				(SDL_GameControllerHasSensor(opened_controller, SDL_SENSOR_GYRO)
-				&& !SDL_GameControllerSetSensorEnabled(
-					opened_controller, SDL_SENSOR_GYRO, SDL_TRUE));
-
-			const qboolean found_accel =
-				(SDL_GameControllerHasSensor(opened_controller, SDL_SENSOR_ACCEL)
-				&& !SDL_GameControllerSetSensorEnabled(
-					opened_controller, SDL_SENSOR_ACCEL, SDL_TRUE));
-
-			if (opened_controller == controller && found_gyro && found_accel)
+			if (opened_controller == controller)
 			{
-				show_gyro = true;
+				const qboolean found_gyro =
+					(SDL_GameControllerHasSensor(opened_controller, SDL_SENSOR_GYRO)
+					&& !SDL_GameControllerSetSensorEnabled(
+						opened_controller, SDL_SENSOR_GYRO, SDL_TRUE));
+
+				const qboolean found_accel =
+					(SDL_GameControllerHasSensor(opened_controller, SDL_SENSOR_ACCEL)
+					&& !SDL_GameControllerSetSensorEnabled(
+						opened_controller, SDL_SENSOR_ACCEL, SDL_TRUE));
+
+				if (found_gyro && found_accel)
+				{
+					show_gyro = true;
 #if SDL_VERSION_ATLEAST(2, 0, 16)
-				Com_Printf("Sensors enabled: Gyro at %.2f Hz, Accelerometer at %.2f Hz\n",
-					SDL_GameControllerGetSensorDataRate(opened_controller, SDL_SENSOR_GYRO),
-					SDL_GameControllerGetSensorDataRate(opened_controller, SDL_SENSOR_ACCEL));
+					Com_Printf("Sensors enabled: Gyro at %.2f Hz, Accelerometer at %.2f Hz\n",
+						SDL_GameControllerGetSensorDataRate(opened_controller, SDL_SENSOR_GYRO),
+						SDL_GameControllerGetSensorDataRate(opened_controller, SDL_SENSOR_ACCEL));
 #else
-				Com_Printf("Gyro and accelerometer sensors enabled.\n");
+					Com_Printf("Gyro and accelerometer sensors enabled.\n");
 #endif	// #if SDL_VERSION_ATLEAST(2, 0, 16)
-			}
-			else if (opened_controller == controller)
-			{
-				if (!found_gyro)
+				}
+				else
 				{
-					Com_Printf("Gyro sensor not found.\n");
+					if (!found_gyro)
+					{
+						Com_Printf("Gyro sensor not found.\n");
+					}
+
+					if (!found_accel)
+					{
+						Com_Printf("Accelerometer sensor not found.\n");
+					}
+
+					// Both were required for gyro support, so disable them completely.
+					SDL_GameControllerSetSensorEnabled(opened_controller, SDL_SENSOR_GYRO, SDL_FALSE);
+					SDL_GameControllerSetSensorEnabled(opened_controller, SDL_SENSOR_ACCEL, SDL_FALSE);
 				}
 
-				if (!found_accel)
+				if (SDL_GameControllerHasLED(opened_controller))
 				{
-					Com_Printf("Accelerometer sensor not found.\n");
+					SDL_GameControllerSetLED(opened_controller, 0, 80, 0);	// green light
 				}
-
-				// Both were required for gyro support, so disable them completely.
-				SDL_GameControllerSetSensorEnabled(opened_controller, SDL_SENSOR_GYRO, SDL_FALSE);
-				SDL_GameControllerSetSensorEnabled(opened_controller, SDL_SENSOR_ACCEL, SDL_FALSE);
-			}
-
-			if ((opened_controller == controller) && SDL_GameControllerHasLED(opened_controller))
-			{
-				SDL_GameControllerSetLED(opened_controller, 0, 80, 0);	// green light
 			}
 
 #endif	// !NO_SDL_GYRO
@@ -2583,36 +2606,36 @@ IN_Controller_Init(qboolean notify_user)
 			if (opened_controller == controller)
 			{
 				joystick_haptic = SDL_HapticOpenFromJoystick(SDL_GameControllerGetJoystick(opened_controller));
-			}
 
-			if (joystick_haptic &&
-				(SDL_HapticQuery(joystick_haptic) & SDL_HAPTIC_SINE) == 0)
-			{
-				/* Disable haptic for joysticks without SINE */
-				SDL_HapticClose(joystick_haptic);
-				joystick_haptic = NULL;
-			}
+				if (joystick_haptic &&
+					(SDL_HapticQuery(joystick_haptic) & SDL_HAPTIC_SINE) == 0)
+				{
+					/* Disable haptic for joysticks without SINE */
+					SDL_HapticClose(joystick_haptic);
+					joystick_haptic = NULL;
+				}
 
-			if (joystick_haptic)
-			{
-				IN_Haptic_Effects_Info();
-				show_haptic = true;
-			}
+				if (joystick_haptic)
+				{
+					IN_Haptic_Effects_Info();
+					show_haptic = true;
+				}
 
 #if SDL_VERSION_ATLEAST(2, 0, 18)	// support for query on features from controller
-			if ((opened_controller == controller) && SDL_GameControllerHasRumble(opened_controller))
+				if (SDL_GameControllerHasRumble(opened_controller))
 #elif SDL_VERSION_ATLEAST(2, 0, 9)	// support for rumble
-			if ((opened_controller == controller) && SDL_GameControllerRumble(opened_controller, 1, 1, 1) == 0)
+				if (SDL_GameControllerRumble(opened_controller, 1, 1, 1) == 0)
 #else					// no rumble support on SDL < 2.0.9
-			if (false)
+				if (false)
 #endif
-			{
-				show_haptic = true;
-				Com_Printf("Rumble support available.\n");
-			}
-			else
-			{
-				Com_Printf("Controller doesn't support rumble.\n");
+				{
+					show_haptic = true;
+					Com_Printf("Rumble support available.\n");
+				}
+				else
+				{
+					Com_Printf("Controller doesn't support rumble.\n");
+				}
 			}
 
 #ifndef NO_SDL_GYRO	// "native SDL gyro" exits when finding a single working gamepad
@@ -2869,13 +2892,20 @@ IN_GetClipboardText(char *out, size_t n)
 {
 	char *s = SDL_GetClipboardText();
 
-	if (!s || *s == '\0')
+	if (!out || n == 0)
 	{
-		*out = '\0';
+		SDL_free(s);
 		return;
 	}
 
-	Q_strlcpy(out, s, n - 1);
+	if (!s || *s == '\0')
+	{
+		*out = '\0';
+		SDL_free(s);
+		return;
+	}
+
+	Q_strlcpy(out, s, n);
 
 	SDL_free(s);
 }

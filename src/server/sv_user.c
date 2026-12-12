@@ -24,6 +24,8 @@
  * =======================================================================
  */
 
+#include <limits.h>
+#include <stdint.h>
 #include "header/server.h"
 
 #define MAX_STRINGCMDS 8
@@ -289,6 +291,12 @@ SV_Begin_f(void)
 {
 	Com_DPrintf("Begin() from %s\n", sv_client->name);
 
+	if (sv_client->state != cs_connected)
+	{
+		Com_Printf("begin not valid -- already spawned\n");
+		return;
+	}
+
 	/* handle the case of a level changing while a client was connecting */
 	if ((int)strtol(Cmd_Argv(1), (char **)NULL, 10) != svs.spawncount)
 	{
@@ -338,7 +346,7 @@ SV_NextDownload_f(void)
 		size = 1;
 	}
 
-	percent = sv_client->downloadcount * 100 / size;
+	percent = (int)((int64_t)sv_client->downloadcount * 100 / size);
 	MSG_WriteByte(&sv_client->netchan.message, percent);
 	SZ_Write(&sv_client->netchan.message,
 			sv_client->download + sv_client->downloadcount - r, r);
@@ -368,7 +376,12 @@ SV_BeginDownload_f(void)
 
 	if (Cmd_Argc() > 2)
 	{
-		offset = (int)strtol(Cmd_Argv(2), (char **)NULL, 10); /* downloaded offset */
+		char *end = NULL;
+		long parsed = strtol(Cmd_Argv(2), &end, 10); /* downloaded offset */
+		if (end != Cmd_Argv(2) && parsed > 0)
+		{
+			offset = parsed > INT_MAX ? INT_MAX : (int)parsed;
+		}
 	}
 
 	/* hacked by zoid to allow more conrol over download
@@ -378,6 +391,15 @@ SV_BeginDownload_f(void)
 		|| (*name == '.')
 		/* leading slash bad as well, must be in subdir */
 		|| (*name == '/')
+		/* restrict downloads to known asset subdirectories */
+		|| (strncmp(name, "players/", 8) != 0 &&
+			strncmp(name, "models/", 7) != 0 &&
+			strncmp(name, "sound/", 6) != 0 &&
+			strncmp(name, "maps/", 5) != 0 &&
+			strncmp(name, "pics/", 5) != 0 &&
+			strncmp(name, "env/", 4) != 0 &&
+			strncmp(name, "textures/", 9) != 0 &&
+			strncmp(name, "sprites/", 8) != 0)
 		/* next up, skin check */
 		|| ((strncmp(name, "players/", 8) == 0) && !allow_download_players->value)
 		/* now models */
@@ -536,7 +558,7 @@ SV_ExecuteUserCommand(char *s)
 		}
 	}
 
-	if (!u->name && (sv.state == ss_game))
+	if (!u->name && (sv.state == ss_game) && (sv_client->state == cs_spawned))
 	{
 		ge->ClientCommand(sv_player);
 	}
@@ -557,13 +579,14 @@ SV_ClientThink(client_t *cl, usercmd_t *cmd)
 	if (sv_enforcetime->value && cl->netchan.remote_address.type != NA_LOOPBACK)
 	{
 		int now = Sys_Milliseconds();
-		int msec = SV_SpendCommandTime(&cl->commandMsec, &cl->msec_clock, now, cmd->msec);
+		int cost = cmd->msec > 0 ? cmd->msec : 1;
+		int msec = SV_SpendCommandTime(&cl->commandMsec, &cl->msec_clock, now, cost);
 
-		if (msec < cmd->msec)
+		if (msec < cost)
 		{
-			cl->msec_overage += cmd->msec - msec;
+			cl->msec_overage += cost - msec;
 
-			if (now - cl->msec_report > 10000)
+			if ((unsigned int)(now - cl->msec_report) > 10000)
 			{
 				Com_Printf("%s: usercmd time ran %d ms ahead of real time\n", cl->name,
 					cl->msec_overage);
@@ -576,9 +599,12 @@ SV_ClientThink(client_t *cl, usercmd_t *cmd)
 				return;
 			}
 
-			limited = *cmd;
-			limited.msec = (byte)msec;
-			cmd = &limited;
+			if (cmd->msec > 0)
+			{
+				limited = *cmd;
+				limited.msec = (byte)msec;
+				cmd = &limited;
+			}
 		}
 	}
 
@@ -606,7 +632,7 @@ SV_ReceiveUserinfo(client_t *cl, const char *userinfo)
 	int elapsed = svs.realtime - cl->userinfo_time;
 
 	/* svs.realtime can be pulled back to the game clock; a negative gap has elapsed */
-	if (cl->state == cs_spawned && cl->userinfo_time && elapsed >= 0 &&
+	if (cl->state >= cs_connected && cl->userinfo_time && elapsed >= 0 &&
 		elapsed < USERINFO_COOLDOWN)
 	{
 		Q_strlcpy(cl->userinfo_new, userinfo, sizeof(cl->userinfo_new));
@@ -724,6 +750,14 @@ SV_ExecuteClientMessage(client_t *cl)
 					break;
 				}
 
+				if (net_message.readcount > net_message.cursize ||
+					net_message.readcount - checksumIndex - 1 < 0)
+				{
+					Com_Printf("SV_ReadClientMessage: truncated move from %s\n", cl->name);
+					SV_DropClient(cl);
+					return;
+				}
+
 				/* if the checksum fails, ignore the rest of the packet */
 				calculatedChecksum = COM_BlockSequenceCRCByte(
 					net_message.data + checksumIndex + 1,
@@ -772,7 +806,7 @@ SV_ExecuteClientMessage(client_t *cl)
 				s = MSG_ReadString(&net_message);
 
 				/* malicious users may try using too many string commands */
-				if (cl->state == cs_spawned && --cl->stringcmd_tokens < 0)
+				if (cl->state >= cs_connected && --cl->stringcmd_tokens < 0)
 				{
 					cl->stringcmd_tokens = 0; /* over budget; drop it */
 					cl->net_cmds_dropped++;

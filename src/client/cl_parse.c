@@ -499,6 +499,12 @@ CL_ParsePacketEntities(frame_t *oldframe, frame_t *newframe)
 		if (bits & U_REMOVE)
 		{
 			/* the entity present in oldframe is not in the current frame */
+			if (!oldframe)
+			{
+				Com_Error(ERR_DROP, "%s: U_REMOVE without oldframe", __func__);
+				return;
+			}
+
 			if (cl_shownet->value == 3)
 			{
 				Com_Printf("   remove: %i\n", newnum);
@@ -873,6 +879,11 @@ CL_ParseFrame(void)
 
 	/* read areabits */
 	len = MSG_ReadByte(&net_message);
+	if (len < 0 || len > (int)sizeof(cl.frame.areabits))
+	{
+		Com_Error(ERR_DROP, "%s: bad areabits length %d", __func__, len);
+		return;
+	}
 	MSG_ReadData(&net_message, &cl.frame.areabits, len);
 
 	/* read playerinfo */
@@ -1010,6 +1021,16 @@ CL_ParseServerData(void)
 		(!*str && (fs_gamedirvar->string && !*fs_gamedirvar->string)))
 	{
 		Cvar_Set("game", str);
+	}
+
+	if (!Com_ServerState() && cls.netchan.remote_address.type != NA_LOOPBACK &&
+		!cl.attractloop)
+	{
+		FS_SetServerDownloadDir(NET_AdrToString(cls.netchan.remote_address));
+	}
+	else
+	{
+		FS_ClearServerDownloadPaths();
 	}
 
 	/* parse player entity number */
@@ -1265,14 +1286,25 @@ CL_ParseConfigString(void)
 	Q_strlcpy(olds, cl.configstrings[i], sizeof(olds));
 
 	length = strlen(s);
-	if (length > sizeof(cl.configstrings) - sizeof(cl.configstrings[0]) * i - 1)
+	if (i >= CS_STATUSBAR && i < CS_AIRACCEL)
 	{
-		Com_Error(ERR_DROP, "%s: oversize configstring", __func__);
-		return;
+		if (length > sizeof(cl.configstrings) - sizeof(cl.configstrings[0]) * i - 1)
+		{
+			Com_Error(ERR_DROP, "%s: oversize configstring", __func__);
+			return;
+		}
+		Q_strlcpy(cl.configstrings[i], s,
+			(CS_AIRACCEL - i) * sizeof(*cl.configstrings));
 	}
-
-	Q_strlcpy(cl.configstrings[i], s,
-		(MAX_CONFIGSTRINGS - i) * sizeof(*cl.configstrings));
+	else
+	{
+		if (length >= sizeof(cl.configstrings[0]))
+		{
+			Com_Error(ERR_DROP, "%s: oversize configstring", __func__);
+			return;
+		}
+		Q_strlcpy(cl.configstrings[i], s, sizeof(cl.configstrings[i]));
+	}
 
 	/* do something apropriate */
 	if ((i >= CS_LIGHTS) && (i < CS_LIGHTS + MAX_LIGHTSTYLES))
@@ -1420,6 +1452,66 @@ CL_ParseStartSoundPacket(void)
 			volume, attenuation, ofs);
 }
 
+static qboolean
+CL_AllowStuffText(const char *text)
+{
+	static const char *const allowed[] = {
+		"changing", "reconnect", "precache", "cmd",
+		"spectator", "skins", "play", "stop", "wait"
+	};
+	const char *p = text;
+
+	if (!text || strchr(text, '$'))
+	{
+		return false;
+	}
+
+	while (*p)
+	{
+		char cmd[32];
+		size_t len = 0;
+
+		while (*p && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == ';'))
+		{
+			p++;
+		}
+		if (!*p)
+		{
+			break;
+		}
+		while (*p && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n' && *p != ';')
+		{
+			if (len + 1 < sizeof(cmd))
+			{
+				cmd[len++] = *p;
+			}
+			p++;
+		}
+		cmd[len] = '\0';
+
+		qboolean ok = false;
+		for (size_t i = 0; i < ARRLEN(allowed); i++)
+		{
+			if (!Q_stricmp(cmd, allowed[i]))
+			{
+				ok = true;
+				break;
+			}
+		}
+		if (!ok)
+		{
+			return false;
+		}
+
+		while (*p && *p != '\n' && *p != ';')
+		{
+			p++;
+		}
+	}
+
+	return true;
+}
+
 void
 CL_ParseServerMessage(void)
 {
@@ -1482,6 +1574,7 @@ CL_ParseServerMessage(void)
 					cls.download = NULL;
 				}
 
+				FS_ClearServerDownloadPaths();
 				cls.state = ca_connecting;
 				cls.connect_time = -99999; /* CL_CheckForResend() will fire immediately */
 				break;
@@ -1513,7 +1606,14 @@ CL_ParseServerMessage(void)
 			case svc_stufftext:
 				s = MSG_ReadString(&net_message);
 				Com_DPrintf("stufftext: %s\n", s);
-				Cbuf_AddText(s);
+				if (CL_AllowStuffText(s))
+				{
+					Cbuf_AddText(s);
+				}
+				else
+				{
+					Com_Printf("Ignored disallowed stufftext command\n");
+				}
 				break;
 
 			case svc_serverdata:

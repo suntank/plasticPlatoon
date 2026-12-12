@@ -376,6 +376,7 @@ Cvar_Set2(const char *var_name, const char *value, qboolean force)
 			}
 			else
 			{
+				Z_Free(var->string);
 				var->string = CopyString(value);
 				var->value = (float)strtod(var->string, (char **)NULL);
 
@@ -407,6 +408,12 @@ Cvar_Set2(const char *var_name, const char *value, qboolean force)
 	if (var->flags & CVAR_USERINFO)
 	{
 		userinfo_modified = true;
+	}
+
+	if (var->latched_string)
+	{
+		Z_Free(var->latched_string);
+		var->latched_string = NULL;
 	}
 
 	Z_Free(var->string);
@@ -455,6 +462,12 @@ Cvar_FullSet(const char *var_name, const char *value, int flags)
 		value = "";
 	}
 
+	if (var->latched_string)
+	{
+		Z_Free(var->latched_string);
+		var->latched_string = NULL;
+	}
+
 	Z_Free(var->string);
 
 	var->string = CopyString(value);
@@ -498,7 +511,13 @@ Cvar_GetLatchedVars(void)
 			continue;
 		}
 
-		Z_Free(var->string);
+		if (var->latched_string)
+	{
+		Z_Free(var->latched_string);
+		var->latched_string = NULL;
+	}
+
+	Z_Free(var->string);
 		var->string = var->latched_string;
 		var->latched_string = NULL;
 		var->value = strtod(var->string, (char **)NULL);
@@ -575,6 +594,7 @@ Cvar_Set_f(void)
 
 	if (c == 4)
 	{
+		cvar_t *var;
 		int flags;
 
 		if (!strcmp(Cmd_Argv(3), "a"))
@@ -598,7 +618,29 @@ Cvar_Set_f(void)
 			return;
 		}
 
-		Cvar_FullSet(firstarg, Cmd_Argv(2), flags);
+		var = Cvar_FindVar(firstarg);
+		if (!var)
+		{
+			Cvar_Get(firstarg, Cmd_Argv(2), flags);
+		}
+		else if (!(var->flags & CVAR_NOSET))
+		{
+			if ((flags & (CVAR_USERINFO | CVAR_SERVERINFO)) && !Cvar_InfoValidate(Cmd_Argv(2)))
+			{
+				Com_Printf("invalid info cvar value\n");
+				return;
+			}
+			Cvar_Set2(firstarg, Cmd_Argv(2), false);
+			var->flags |= flags;
+			if (flags & CVAR_USERINFO)
+			{
+				userinfo_modified = true;
+			}
+		}
+		else
+		{
+			Com_Printf("%s is write protected.\n", firstarg);
+		}
 	}
 	else
 	{
@@ -615,16 +657,30 @@ Cvar_WriteVariables(const char *path)
 {
 	cvar_t *var;
 	char buffer[1024];
+	char clean[1024];
 	FILE *f;
 
 	f = Q_fopen(path, "a");
+	if (!f)
+	{
+		return;
+	}
 
 	for (var = cvar_vars; var; var = var->next)
 	{
 		if (var->flags & CVAR_ARCHIVE)
 		{
+			size_t i;
+			Q_strlcpy(clean, var->string, sizeof(clean));
+			for (i = 0; clean[i]; i++)
+			{
+				if (clean[i] == '"' || clean[i] == '\n' || clean[i] == '\r')
+				{
+					clean[i] = ' ';
+				}
+			}
 			Com_sprintf(buffer, sizeof(buffer), "set %s \"%s\"\n",
-					var->name, var->string);
+					var->name, clean);
 			fprintf(f, "%s", buffer);
 		}
 	}
@@ -914,7 +970,13 @@ Cvar_Fini(void)
 	for (var = cvar_vars; var;)
 	{
 		cvar_t *c = var->next;
-		Z_Free(var->string);
+		if (var->latched_string)
+	{
+		Z_Free(var->latched_string);
+		var->latched_string = NULL;
+	}
+
+	Z_Free(var->string);
 		Z_Free(var->name);
 		Z_Free(var->default_string);
 		Z_Free(var);

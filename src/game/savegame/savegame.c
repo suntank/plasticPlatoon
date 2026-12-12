@@ -638,6 +638,12 @@ ReadField(FILE *f, field_t *field, byte *base)
 			{
 				char *s;
 
+				if (len < 0 || len > 65536)
+				{
+					gi.error("%s: bad string field length %i", __func__, len);
+					return;
+				}
+
 				s = gi.TagMalloc(len + 1, TAG_LEVEL);
 				if (!s)
 				{
@@ -663,6 +669,11 @@ ReadField(FILE *f, field_t *field, byte *base)
 			{
 				*(edict_t **)p = NULL;
 			}
+			else if (index < 0 || index >= game.maxentities)
+			{
+				gi.error("%s: bad edict index %i", __func__, index);
+				return;
+			}
 			else
 			{
 				*(edict_t **)p = &g_edicts[index];
@@ -676,6 +687,11 @@ ReadField(FILE *f, field_t *field, byte *base)
 			{
 				*(gclient_t **)p = NULL;
 			}
+			else if (index < 0 || index >= game.maxclients)
+			{
+				gi.error("%s: bad client index %i", __func__, index);
+				return;
+			}
 			else
 			{
 				*(gclient_t **)p = &game.clients[index];
@@ -688,6 +704,11 @@ ReadField(FILE *f, field_t *field, byte *base)
 			if (index == -1)
 			{
 				*(gitem_t **)p = NULL;
+			}
+			else if (index < 0 || index >= game.num_items)
+			{
+				gi.error("%s: bad item index %i", __func__, index);
+				return;
 			}
 			else
 			{
@@ -704,7 +725,7 @@ ReadField(FILE *f, field_t *field, byte *base)
 			}
 			else
 			{
-				if (len > sizeof(funcStr))
+				if (len < 0 || len > (int)sizeof(funcStr))
 				{
 					gi.error("%s: function name is longer than buffer (%i chars)",
 							__func__, (int)sizeof(funcStr));
@@ -717,7 +738,7 @@ ReadField(FILE *f, field_t *field, byte *base)
 					return;
 				}
 
-				funcStr[sizeof(funcStr) - 1] = 0;
+				funcStr[len - 1] = 0;
 
 				if ( !(*(byte **)p = FindFunctionByName (funcStr)) )
 				{
@@ -736,7 +757,7 @@ ReadField(FILE *f, field_t *field, byte *base)
 			}
 			else
 			{
-				if (len > sizeof(funcStr))
+				if (len < 0 || len > (int)sizeof(funcStr))
 				{
 					gi.error("%s: mmove name is longer than buffer (%i chars)",
 							__func__, (int)sizeof(funcStr));
@@ -749,7 +770,7 @@ ReadField(FILE *f, field_t *field, byte *base)
 					return;
 				}
 
-				funcStr[sizeof(funcStr) - 1] = 0;
+				funcStr[len - 1] = 0;
 
 				if ( !(*(mmove_t **)p = FindMmoveByName (funcStr)) )
 				{
@@ -777,14 +798,12 @@ WriteClient(FILE *f, gclient_t *client, qboolean saved_body)
 
 	/* all of the ints, floats, and vectors stay as they are */
 	temp = *client;
+	temp.burn_attacker = NULL;
+	temp.burn_end_time = 0;
+	temp.chase_target = NULL;
 	if (saved_body && temp.coop_rescue.bleedout_frame)
 	{
 		temp.coop_rescue.bleedout_frame += level.framenum;
-	}
-	if (temp.coop_rescue.awaiting_redeploy)
-	{
-		/* The chase target is reacquired from the connected squad. */
-		temp.chase_target = NULL;
 	}
 
 	/* change the pointers to indexes */
@@ -838,6 +857,9 @@ ReadClient(FILE *f, gclient_t *client, short save_ver)
 		memset(&client->coop_rescue, 0, sizeof(client->coop_rescue));
 	}
 	memset(&client->deathmatch_round, 0, sizeof(client->deathmatch_round));
+	client->burn_attacker = NULL;
+	client->burn_end_time = 0;
+	client->chase_target = NULL;
 	client->tips_seen = 0;
 	if (save_ver >= 8 && fread(&client->tips_seen, sizeof(client->tips_seen), 1, f) != 1)
 	{

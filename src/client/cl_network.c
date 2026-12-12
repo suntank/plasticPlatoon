@@ -35,6 +35,8 @@ extern cvar_t *rcon_client_password;
 extern cvar_t *rcon_address;
 extern cvar_t *cl_timeout;
 
+static netadr_t cl_expected_server_adr;
+
 /*
  * adds the current command line as a clc_stringcmd to the client
  * message. things like godmode, noclip, etc, are commands directed to
@@ -165,6 +167,7 @@ CL_SendConnectPacket(const netadr_t *challenge_address, qboolean coop_profile)
 	port = Cvar_VariableValue("qport");
 
 	userinfo_modified = false;
+	cl_expected_server_adr = adr;
 
 	Netchan_OutOfBandPrint(NS_CLIENT, adr, "connect %i %i %i \"%s\" %s\n",
 			PROTOCOL_VERSION, port, cls.challenge, SS_PrimaryUserinfo(),
@@ -387,6 +390,7 @@ CL_Disconnect(void)
 
 	cls.state = ca_disconnected;
 	SS_EndSession();
+	FS_ClearServerDownloadPaths();
 
 	snd_is_underwater = false;
 
@@ -634,6 +638,16 @@ CL_ConnectionlessPacket(void)
 			return;
 		}
 
+		if (cls.state != ca_connecting ||
+			(net_from.type == NA_LOOPBACK ?
+				cl_expected_server_adr.type != NA_LOOPBACK :
+				!NET_CompareAdr(net_from, cl_expected_server_adr)))
+		{
+			Com_Printf("Unexpected client_connect from %s.  Ignored.\n",
+				NET_AdrToString(net_from));
+			return;
+		}
+
 		Netchan_Setup(NS_CLIENT, &cls.netchan, net_from, cls.quakePort);
 		char *buff = NET_AdrToString(cls.netchan.remote_address);
 
@@ -748,7 +762,10 @@ CL_ConnectionlessPacket(void)
 	/* echo request from server */
 	if (!strcmp(c, "echo"))
 	{
-		Netchan_OutOfBandPrint(NS_CLIENT, net_from, "%s", Cmd_Argv(1));
+		if (NET_IsLocalAddress(net_from))
+		{
+			Netchan_OutOfBandPrint(NS_CLIENT, net_from, "%s", Cmd_Argv(1));
+		}
 		return;
 	}
 
@@ -760,6 +777,11 @@ CL_ReadPackets(void)
 {
 	while (NET_GetPacket(NS_CLIENT, &net_from, &net_message))
 	{
+		if (net_message.cursize < 4)
+		{
+			continue;
+		}
+
 		/* remote command packet */
 		if (*(int *)net_message.data == -1)
 		{

@@ -30,6 +30,7 @@ typedef enum {
 #define JSON_MAX_STRING 256
 #define JSON_MAX_CHILDREN 64
 #define JSON_MAX_KEY 64
+#define JSON_MAX_DEPTH 64
 
 typedef struct json_value_s json_value_t;
 
@@ -58,6 +59,7 @@ typedef struct {
 	const char *text;
 	int pos;
 	int len;
+	int depth;
 	char error[256];
 	qboolean has_error;
 } json_parser_t;

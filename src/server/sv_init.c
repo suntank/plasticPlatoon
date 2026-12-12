@@ -271,6 +271,7 @@ SV_SpawnServer(char *server, char *spawnpoint, server_state_t serverstate,
 	Com_SetServerState(sv.state);
 
 	/* wipe the entire per-level structure */
+	StringList_Free(&sv.configstrings_overflow);
 	SV_ClearBaselines();
 	memset(&sv, 0, sizeof(sv));
 	svs.realtime = 0;
@@ -305,6 +306,8 @@ SV_SpawnServer(char *server, char *spawnpoint, server_state_t serverstate,
 		}
 
 		svs.clients[i].lastframe = -1;
+		svs.clients[i].userinfo_pending = false;
+		memset(svs.clients[i].message_size, 0, sizeof(svs.clients[i].message_size));
 	}
 
 	/* Deathmatch uses the configured tick rate. Coop, single player,
@@ -349,6 +352,13 @@ SV_SpawnServer(char *server, char *spawnpoint, server_state_t serverstate,
 
 	/* clear physics interaction links */
 	SV_ClearWorld();
+
+	if (CM_NumInlineModels() >= MAX_MODELS - 1)
+	{
+		Com_Error(ERR_DROP, "SV_SpawnServer: too many inline models (%i >= %i)",
+			CM_NumInlineModels(), MAX_MODELS - 1);
+		return;
+	}
 
 	for (i = 1; i < CM_NumInlineModels(); i++)
 	{
@@ -598,7 +608,13 @@ SV_ChangeMap(qboolean attractloop, const char *levelstring, qboolean loadgame,
 		SV_InitGame(); /* the game is just starting */
 	}
 
-	strcpy(level, levelstring);
+	if (strlen(levelstring) >= sizeof(level))
+	{
+		Com_Printf("SV_ChangeMap: level name too long\n");
+		return;
+	}
+
+	Q_strlcpy(level, levelstring, sizeof(level));
 
 	/* if there is a + in the map, set nextserver to the remainder */
 	ch = strstr(level, "+");

@@ -140,10 +140,20 @@ PCX_Decode(const char *name, const byte *raw, int len, byte **pic, byte **palett
 		return;
 	}
 
+	if ((size_t)(pcx_height + 1) > (size_t)INT_MAX / (size_t)(pcx_width + 1))
+	{
+		Com_Printf("%s: Bad pcx dimensions in %s\n", __func__, name);
+		return;
+	}
 	full_size = (pcx_height + 1) * (pcx_width + 1);
 	if ((pcx->color_planes == 3 || pcx->color_planes == 4)
 		&& pcx->bits_per_pixel == 8)
 	{
+		if (full_size > INT_MAX / 4)
+		{
+			Com_Printf("%s: Bad pcx dimensions in %s\n", __func__, name);
+			return;
+		}
 		full_size *= 4;
 		*bitsPerPixel = 32;
 	}
@@ -185,6 +195,14 @@ PCX_Decode(const char *name, const byte *raw, int len, byte **pic, byte **palett
 
 		linesize = Q_max(bytes_per_line, pcx_width + 1) * pcx->color_planes;
 		line = malloc(linesize);
+		if (!line)
+		{
+			Com_Printf("%s: Can't allocate line buffer for %s\n", __func__, name);
+			free(out);
+			*pic = NULL;
+			return;
+		}
+		memset(line, 0, linesize);
 
 		for (y = 0; y <= pcx_height; y++, pix += (pcx_width + 1) * 4)
 		{
@@ -197,7 +215,8 @@ PCX_Decode(const char *name, const byte *raw, int len, byte **pic, byte **palett
 
 				for (j = 0; j < pcx->color_planes; j++)
 				{
-					pix[4 * x + j] = line[x + bytes_per_line * j];
+					size_t idx = (size_t)x + (size_t)bytes_per_line * (size_t)j;
+					pix[4 * x + j] = idx < (size_t)linesize ? line[idx] : 0;
 				}
 			}
 		}
@@ -207,7 +226,7 @@ PCX_Decode(const char *name, const byte *raw, int len, byte **pic, byte **palett
 	else if (pcx->bits_per_pixel == 1)
 	{
 		byte *line;
-		int y;
+		int y, linesize;
 
 		if (palette)
 		{
@@ -217,19 +236,34 @@ PCX_Decode(const char *name, const byte *raw, int len, byte **pic, byte **palett
 			{
 				Com_Printf("%s: Can't allocate for %s\n", __func__, name);
 				free(out);
+				*pic = NULL;
 				return;
 			}
 
 			memcpy(*palette, pcx->palette, sizeof(pcx->palette));
 		}
 
-		line = malloc(bytes_per_line * pcx->color_planes);
+		linesize = Q_max(bytes_per_line, (pcx_width >> 3) + 1) * pcx->color_planes;
+		line = malloc(linesize);
+		if (!line)
+		{
+			Com_Printf("%s: Can't allocate line buffer for %s\n", __func__, name);
+			if (palette)
+			{
+				free(*palette);
+				*palette = NULL;
+			}
+			free(out);
+			*pic = NULL;
+			return;
+		}
+		memset(line, 0, linesize);
 
 		for (y = 0; y <= pcx_height; y++, pix += pcx_width + 1)
 		{
 			int x;
 
-			data = PCX_RLE_Decode(line, line + bytes_per_line * pcx->color_planes,
+			data = PCX_RLE_Decode(line, line + linesize,
 				data, (byte *)pcx + len,
 				bytes_per_line * pcx->color_planes, &image_issues);
 
@@ -241,8 +275,9 @@ PCX_Decode(const char *name, const byte *raw, int len, byte **pic, byte **palett
 				v = 0;
 
 				for (i = pcx->color_planes - 1; i >= 0; i--) {
+					size_t idx = (size_t)i * (size_t)bytes_per_line + (size_t)(x >> 3);
 					v <<= 1;
-					v += (line[i * bytes_per_line + (x >> 3)] & m) ? 1 : 0;
+					v += (idx < (size_t)linesize && (line[idx] & m)) ? 1 : 0;
 				}
 				pix[x] = v;
 			}
@@ -262,6 +297,7 @@ PCX_Decode(const char *name, const byte *raw, int len, byte **pic, byte **palett
 			{
 				Com_Printf("%s: Can't allocate for %s\n", __func__, name);
 				free(out);
+				*pic = NULL;
 				return;
 			}
 
@@ -288,6 +324,19 @@ PCX_Decode(const char *name, const byte *raw, int len, byte **pic, byte **palett
 
 		linesize = Q_max(bytes_per_line, pcx_width + 1);
 		line = malloc(linesize);
+		if (!line)
+		{
+			Com_Printf("%s: Can't allocate line buffer for %s\n", __func__, name);
+			if (palette)
+			{
+				free(*palette);
+				*palette = NULL;
+			}
+			free(out);
+			*pic = NULL;
+			return;
+		}
+		memset(line, 0, linesize);
 		for (y = 0; y <= pcx_height; y++, pix += pcx_width + 1)
 		{
 			data = PCX_RLE_Decode(line, line + linesize,
@@ -301,7 +350,7 @@ PCX_Decode(const char *name, const byte *raw, int len, byte **pic, byte **palett
 	else if (pcx->color_planes == 1 &&
 		(pcx->bits_per_pixel == 2 || pcx->bits_per_pixel == 4))
 	{
-		int y;
+		int y, linesize, div;
 
 		byte *line;
 
@@ -313,24 +362,39 @@ PCX_Decode(const char *name, const byte *raw, int len, byte **pic, byte **palett
 			{
 				Com_Printf("%s: Can't allocate for %s\n", __func__, name);
 				free(out);
+				*pic = NULL;
 				return;
 			}
 
 			memcpy(*palette, pcx->palette, sizeof(pcx->palette));
 		}
 
-		line = malloc(bytes_per_line);
+		div = 8 / pcx->bits_per_pixel;
+		linesize = Q_max(bytes_per_line, (pcx_width / div) + 1);
+		line = malloc(linesize);
+		if (!line)
+		{
+			Com_Printf("%s: Can't allocate line buffer for %s\n", __func__, name);
+			if (palette)
+			{
+				free(*palette);
+				*palette = NULL;
+			}
+			free(out);
+			*pic = NULL;
+			return;
+		}
+		memset(line, 0, linesize);
 
 		for (y = 0; y <= pcx_height; y++, pix += pcx_width + 1)
 		{
-			int x, mask, div;
+			int x, mask;
 
-			data = PCX_RLE_Decode(line, line + bytes_per_line,
+			data = PCX_RLE_Decode(line, line + linesize,
 				data, (byte *)pcx + len,
 				bytes_per_line, &image_issues);
 
 			mask = (1 << pcx->bits_per_pixel) - 1;
-			div = 8 / pcx->bits_per_pixel;
 
 			for (x = 0; x <= pcx_width; x++)
 			{

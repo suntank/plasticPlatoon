@@ -106,9 +106,22 @@ Cbuf_InsertText(char *text)
 {
 	char *temp;
 	int templen;
+	int textlen;
 
+	if (!text)
+	{
+		return;
+	}
+
+	textlen = (int)strlen(text);
 	/* copy off any commands still remaining in the exec buffer */
 	templen = cmd_text.cursize;
+
+	if (textlen + templen + 1 > cmd_text.maxsize)
+	{
+		Com_Printf("Cbuf_InsertText: overflow\n");
+		return;
+	}
 
 	if (templen)
 	{
@@ -135,8 +148,13 @@ Cbuf_InsertText(char *text)
 void
 Cbuf_CopyToDefer(void)
 {
-	memcpy(defer_text_buf, cmd_text_buf, cmd_text.cursize);
-	defer_text_buf[cmd_text.cursize] = 0;
+	int len = cmd_text.cursize;
+	if (len >= (int)sizeof(defer_text_buf))
+	{
+		len = (int)sizeof(defer_text_buf) - 1;
+	}
+	memcpy(defer_text_buf, cmd_text_buf, len);
+	defer_text_buf[len] = 0;
 	cmd_text.cursize = 0;
 }
 
@@ -372,7 +390,7 @@ Cmd_Exec_f(void)
 		return;
 	}
 
-	len = FS_LoadFile(Cmd_Argv(1), (void **)&f);
+	len = FS_LoadFileTrusted(Cmd_Argv(1), (void **)&f);
 
 	if (!f)
 	{
@@ -580,9 +598,7 @@ Cmd_MacroExpandString(char *text)
 		token = (char *)Cvar_VariableString(token);
 
 		j = strlen(token);
-		len += j;
-
-		if (len >= MAX_STRING_CHARS)
+		if (strlen(scan) - (size_t)(start - (scan + i)) + (size_t)i + j >= MAX_STRING_CHARS)
 		{
 			Com_Printf("Expanded line exceeded %i chars, discarded.\n",
 					MAX_STRING_CHARS);
@@ -595,6 +611,7 @@ Cmd_MacroExpandString(char *text)
 
 		Q_strlcpy(expanded, temporary, sizeof(expanded));
 		scan = expanded;
+		len = strlen(scan);
 		i--;
 
 		if (++count == 100)

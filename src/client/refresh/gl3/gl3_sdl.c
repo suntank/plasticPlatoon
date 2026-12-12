@@ -195,9 +195,13 @@ int GL3_PrepareForWindow(void)
 {
 	// Mkay, let's try to load the libGL,
 	const char *libgl;
-	cvar_t *gl3_libgl = ri.Cvar_Get("gl3_libgl", "", CVAR_ARCHIVE);
+	cvar_t *gl3_libgl = ri.Cvar_Get("gl3_libgl", "", CVAR_NOSET);
 
-	if (strlen(gl3_libgl->string) == 0)
+	if (strlen(gl3_libgl->string) == 0 ||
+		strchr(gl3_libgl->string, '/') ||
+		strchr(gl3_libgl->string, '\\') ||
+		strchr(gl3_libgl->string, ':') ||
+		strstr(gl3_libgl->string, ".."))
 	{
 		libgl = NULL;
 	}

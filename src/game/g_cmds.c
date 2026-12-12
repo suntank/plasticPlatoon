@@ -880,7 +880,7 @@ Cmd_Kill_f(edict_t *ent)
 	}
 
 	if (((level.time - ent->client->respawn_time) < 5) ||
-		(ent->client->resp.spectator))
+		(ent->client->resp.spectator) || ent->deadflag)
 	{
 		return;
 	}
@@ -1156,8 +1156,13 @@ Cmd_Say_f(edict_t *ent, qboolean team, qboolean arg0)
 
 		if (*p == '"')
 		{
+			size_t plen;
 			p++;
-			p[strlen(p) - 1] = 0;
+			plen = strlen(p);
+			if (plen > 0 && p[plen - 1] == '"')
+			{
+				p[plen - 1] = 0;
+			}
 		}
 
 		Q_strlcat(text, p, sizeof(text));
@@ -1912,7 +1917,14 @@ PP_ThrowQuickGrenade(edict_t *ent, const gitem_t *item)
 	vec3_t forward, right;
 	vec3_t start;
 
-	if (!item || ent->health <= 0 || ent->client->resp.spectator)
+	if (!item || ent->health <= 0 || ent->client->resp.spectator ||
+		ent->client->tank || ent->client->jeep || PP_HelicopterForPilot(ent) ||
+		(ent->client->ps.pmove.pm_flags & PMF_ON_LADDER))
+	{
+		return;
+	}
+
+	if (level.time < ent->client->weapon_state.throw_cooldown_end)
 	{
 		return;
 	}
@@ -1942,6 +1954,9 @@ PP_ThrowQuickGrenade(edict_t *ent, const gitem_t *item)
 	{
 		return;
 	}
+	ent->client->weapon_state.throw_cooldown_end =
+		level.time + Q_max(g_weapon_profile.throw_cooldown_sec, 0.2f);
+	ent->client->spawn_protect_framenum = 0;
 	if (quad)
 	{
 		gi.sound(ent, CHAN_ITEM, gi.soundindex("items/damage3.wav"), 1, ATTN_NORM, 0);
@@ -2037,9 +2052,13 @@ ClientCommand(edict_t *ent)
 		return;
 	}
 
-	qboolean driving = ent->client->tank || ent->client->jeep;
-	if ((driving && (Q_stricmp(cmd, "noclip") == 0 || Q_stricmp(cmd, "teleport") == 0)) ||
-		(Q_stricmp(cmd, "quickgrenade") == 0 && (driving || PP_HelicopterForPilot(ent))))
+	qboolean driving = ent->client->tank || ent->client->jeep || PP_HelicopterForPilot(ent);
+	if ((driving && (Q_stricmp(cmd, "noclip") == 0 || Q_stricmp(cmd, "teleport") == 0 ||
+		Q_stricmp(cmd, "quickgrenade") == 0 || Q_stricmp(cmd, "use") == 0 ||
+		Q_stricmp(cmd, "drop") == 0 || Q_stricmp(cmd, "invuse") == 0 ||
+		Q_stricmp(cmd, "invdrop") == 0 || Q_stricmp(cmd, "weapnext") == 0 ||
+		Q_stricmp(cmd, "weapprev") == 0 || Q_stricmp(cmd, "cycleweap") == 0 ||
+		Q_stricmp(cmd, "wave") == 0)))
 	{
 		return;
 	}

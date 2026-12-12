@@ -253,7 +253,7 @@ endif()
 list(APPEND yquake2LinkerFlags ${CMAKE_DL_LIBS})
 
 if(${CMAKE_SYSTEM_NAME} MATCHES "Windows")
-	if(!MSVC)
+	if(NOT MSVC)
 		list(APPEND yquake2LinkerFlags "-static-libgcc")
 	endif()
 else()
