@@ -17,7 +17,8 @@ BOUT_TICKS = 160
 BOUTS = 12
 
 
-def duel(runtime, override, skill, log, port, timeout):
+def duel(runtime, override, skill, log, port, timeout, setting=None, bots=DUEL_BOTS):
+    """Pistol bouts; skill is the tier the bots must aim at, setting the bot_difficulty to set."""
     contacts = []
     shots = hits = frags = 0
     first_tick = current_tick = None
@@ -48,10 +49,10 @@ def duel(runtime, override, skill, log, port, timeout):
         return False
 
     with sandbox_server(runtime, override, timeout, log, port, DUEL_FLAGS, combat=True) as (process, reader, deadline):
-        send(process, f"set bot_difficulty {skill}", "set bot_combat_debug 2", "set bot_profile 1")
+        send(process, f"set bot_difficulty {setting or skill}", "set bot_combat_debug 2", "set bot_profile 1")
         for bout in range(BOUTS):
             first_tick = None
-            send(process, *(() if bout == 0 else ("removebot all",)), *DUEL_BOTS)
+            send(process, *(() if bout == 0 else ("removebot all",)), *bots)
             wait_for(process, reader, bout_finished, deadline)
 
     assert len(contacts) >= BOUTS and 0 < hits < shots and frags > 0, (skill, len(contacts), hits, shots, frags)
@@ -69,6 +70,8 @@ def main():
     parser.add_argument("--release", type=Path, default=ROOT / "release")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--timeout", type=int, default=60, help="Seconds allowed for each tier")
+    parser.add_argument("--personalities", action="store_true",
+                        help="Check that hunter and recruit bots aim one tier above and below normal")
     args = parser.parse_args()
     pack = args.release / "baseq2/plastic-platoon.pk3"
     override, _, _ = fixture(pack)
@@ -79,6 +82,13 @@ def main():
         duel_pack = runtime / "duel.pk3"
         package_fixture(pack, duel_pack, override, Path(__file__).with_name("sandbox_duel.ent"))
         stage_runtime(runtime, args.release, duel_pack)
+        if args.personalities:
+            for i, (style, skill) in enumerate((("hunter", "hard"), ("recruit", "easy"))):
+                bots = (f"addbot DuelA green {style}", f"addbot DuelB green {style}")
+                result = duel(runtime, override, skill, args.output / f"sandbox-{style}.log", 32310 + i,
+                              args.timeout, setting="normal", bots=bots)
+                print(style, "aims at", skill, result, flush=True)
+            return
         for i, skill in enumerate(REACTION_MS):
             report[skill] = duel(runtime, override, skill, args.output / f"sandbox-{skill}.log",
                                  32300 + i, args.timeout)

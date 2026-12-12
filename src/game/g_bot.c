@@ -5,7 +5,6 @@
 
 #define BOT_RETRY_SECONDS 8
 #define BOT_VANTAGE_DWELL 2
-#define BOT_SNIPER_DWELL 22
 #define BOT_PERCH_DEFENSE_RANGE 180
 #define BOT_STALL_MSEC 400
 #define BOT_LOCAL_MOVE_BUDGET 144
@@ -83,7 +82,10 @@ Bot_Actor(edict_t *ent)
 {
 	int slot = ent - g_edicts - 1;
 	if (!actors[slot])
+	{
 		actors[slot] = gi.TagMalloc(sizeof(*actors[slot]), TAG_LEVEL);
+		BotCombat_CheckPersonality(ent);
+	}
 	return actors[slot];
 }
 
@@ -268,6 +270,13 @@ Bot_ReadLoadout(edict_t *ent, bot_loadout_t *loadout)
 	}
 }
 
+/* Low enough on health to break off for it. The default is a third. */
+static qboolean
+Bot_Hurt(const edict_t *ent)
+{
+	return ent->health <= ent->max_health * BotCombat_Personality(ent)->hurt;
+}
+
 static float
 Bot_AmmoValue(edict_t *ent, const gitem_t *ammo, const bot_loadout_t *loadout)
 {
@@ -285,7 +294,7 @@ Bot_AmmoValue(edict_t *ent, const gitem_t *ammo, const bot_loadout_t *loadout)
 }
 
 static float
-Bot_ItemValue(edict_t *ent, const edict_t *item, const bot_loadout_t *loadout)
+Bot_BaseItemValue(edict_t *ent, const edict_t *item, const bot_loadout_t *loadout)
 {
 	const gitem_t *type = item->item;
 	if (!strcmp(item->classname, "item_pack"))
@@ -321,15 +330,14 @@ Bot_ItemValue(edict_t *ent, const edict_t *item, const bot_loadout_t *loadout)
 		/* Overhealth is valuable even with only a scratch. Diminishing
 		 * returns keep a well-stocked bot interested in its next weapon. */
 		float value = Q_clamp(25.0f + 0.12f * (ent->max_health - ent->health), 4.0f, 35.0f);
-		return ent->health <= ent->max_health / 3 ? value + 18 : value;
+		return Bot_Hurt(ent) ? value + 18 : value;
 	}
 	if (!strncmp(item->classname, "item_health", 11))
 	{
 		int missing = ent->max_health - ent->health;
 		if (missing <= 0)
 			return (item->style & HEALTH_IGNORE_MAX) ? Q_min(item->count, 100) * 0.05f : 0;
-		return (ent->health <= ent->max_health / 3 ? 10.0f : 0.6f) +
-			Q_min(item->count, missing) * (ent->health <= ent->max_health / 3 ? 1.0f : 0.2f);
+		return (Bot_Hurt(ent) ? 10.0f : 0.6f) + Q_min(item->count, missing) * (Bot_Hurt(ent) ? 1.0f : 0.2f);
 	}
 	if (type->flags & IT_ARMOR)
 	{
@@ -344,6 +352,26 @@ Bot_ItemValue(edict_t *ent, const edict_t *item, const bot_loadout_t *loadout)
 		return 2 + info->base_count * info->normal_protection * (current ? 0.07f : 0.12f);
 	}
 	return 0.8f;
+}
+
+/* The pickup's worth, scaled by how much this bot's personality wants that kind. */
+static float
+Bot_ItemValue(edict_t *ent, const edict_t *item, const bot_loadout_t *loadout)
+{
+	const bot_personality_t *style = BotCombat_Personality(ent);
+	const gitem_t *type = item->item;
+	float value = Bot_BaseItemValue(ent, item, loadout);
+
+	if (!strncmp(item->classname, "item_health", 11))
+		return value * style->health;
+	if (type->flags & IT_ARMOR)
+		return value * style->armor;
+	if ((type->flags & IT_WEAPON) && !ent->client->pers.inventory[ITEM_INDEX(type)])
+		return value * style->weapons;
+	if ((type->flags & (IT_AMMO | IT_WEAPON)) || !strcmp(item->classname, "item_pack") ||
+		!strcmp(item->classname, "item_bandolier"))
+		return value * style->ammo;
+	return value;
 }
 
 static int
@@ -388,8 +416,8 @@ Bot_Destination(edict_t *ent, bot_actor_t *actor, const bot_loadout_t *loadout, 
 {
 	int best = 0;
 	float best_score = 0;
-	qboolean sniper = BotCombat_Sniper(ent) != NULL;
-	qboolean hurt = ent->health <= ent->max_health / 3;
+	qboolean sniper = BotCombat_Sniper(ent) != NULL && BotCombat_Personality(ent)->perches;
+	qboolean hurt = Bot_Hurt(ent);
 	for (int i = game.maxclients + 1; i < globals.num_edicts; i++)
 	{
 		edict_t *item = &g_edicts[i];
@@ -462,7 +490,7 @@ Bot_BuildPlan(edict_t *ent, bot_actor_t *actor, const bot_loadout_t *loadout, in
 	float *from = ent->s.origin;
 	int used = 0;
 	float allowance = Q_min(128, Bot_TravelDistance(from, end) * 0.25f);
-	while (plan->count < ARRLEN(plan->stops) - 1 && ent->health > ent->max_health / 3)
+	while (plan->count < ARRLEN(plan->stops) - 1 && !Bot_Hurt(ent))
 	{
 		float remaining = Bot_TravelDistance(from, end);
 		if (remaining < 140)
@@ -594,9 +622,9 @@ Bot_EndGoal(edict_t *ent, bot_actor_t *actor, qboolean arrived)
 		actor->deferred[number] = 0;
 	if (arrived && Bot_IsVantage(target))
 	{
-		actor->sniper_hold = !verify && BotCombat_Sniper(ent);
+		actor->sniper_hold = !verify && BotCombat_Sniper(ent) && BotCombat_Personality(ent)->perches;
 		actor->perch_logged = false;
-		actor->hold_until = level.time + (actor->sniper_hold ? BOT_SNIPER_DWELL : BOT_VANTAGE_DWELL);
+		actor->hold_until = level.time + (actor->sniper_hold ? BotCombat_Personality(ent)->dwell : BOT_VANTAGE_DWELL);
 		actor->hold_target = number;
 	}
 	if (!arrived && verify && number &&
@@ -940,7 +968,7 @@ Bot_FightOrChoosePerch(edict_t *ent, bot_actor_t *actor, qboolean was_fighting)
 		actor->route[actor->cursor].kind != BOT_MOVE_WALK))
 		return false;
 
-	qboolean healing = Bot_IsPickup(&g_edicts[actor->target]) && ent->health <= ent->max_health / 3 &&
+	qboolean healing = Bot_IsPickup(&g_edicts[actor->target]) && Bot_Hurt(ent) &&
 		!strncmp(g_edicts[actor->target].classname, "item_health", 11);
 	if (healing && (!actor->combat.visible || actor->combat.distance > BOT_PERCH_DEFENSE_RANGE))
 		return false;
@@ -990,7 +1018,8 @@ Bot_StartPursuit(edict_t *ent, bot_actor_t *actor)
 {
 	vec3_t delta;
 
-	if (!actor->combat.enemy || level.framenum < actor->combat.react_frame || actor->pursue_after > level.time)
+	if (!actor->combat.enemy || level.framenum < actor->combat.react_frame || actor->pursue_after > level.time ||
+		!BotCombat_Personality(ent)->chases)
 		return;
 	VectorSubtract(actor->combat.last_seen, ent->s.origin, delta);
 	if (DotProduct(delta, delta) <= 72 * 72)
@@ -1289,7 +1318,7 @@ static void
 Bot_ReviewGoal(edict_t *ent, bot_actor_t *actor)
 {
 	bot_plan_t *plan = &actor->plan;
-	qboolean hurt = ent->health <= ent->max_health / 3;
+	qboolean hurt = Bot_Hurt(ent);
 	if (actor->ordered_vantage || (actor->hold_target && !hurt) || level.time < actor->next_decision)
 		return;
 	actor->next_decision = level.time + 0.8f;
@@ -1410,7 +1439,7 @@ Bot_Think(edict_t *ent, bot_frame_budget_t *budget, bot_frame_profile_t *profile
 		return;
 	}
 
-	if (!verify && actor->hold_target && ent->health <= ent->max_health / 3)
+	if (!verify && actor->hold_target && Bot_Hurt(ent))
 		Bot_ReviewGoal(ent, actor);
 	if (actor->hold_target)
 	{

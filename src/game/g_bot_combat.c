@@ -19,6 +19,52 @@ static const bot_difficulty_t difficulties[] = {
 	{"brutal", 2,  2, 470, 390, 0.84f,  2.85f, 1.3f},
 };
 
+static const bot_personality_t personalities[] = {
+	/* name, skill, slot favourite, favourites, bonus, range, view, memory, chases, hurt,
+	   health, armor, weapons, ammo, throws, strafe, perches, dwell */
+	{"regular", 0, true, {0}, 1.1f, 1.0f, 0.35f, 4, true, 1 / 3.0f,
+		1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, true, 22},
+	/* Closes in with shotguns and the flamethrower, chases, fights on while hurt. */
+	{"rusher", 0, false, {WEAP_SUPERSHOTGUN, WEAP_HYPERBLASTER, WEAP_SHOTGUN}, 1.6f, 0.5f, 0.35f, 6, true, 0.2f,
+		0.7f, 0.6f, 1.0f, 1.0f, 1.0f, 0.6f, false, 0},
+	/* Wants the rifle and the perch, keeps its distance, never chases. */
+	{"sniper", 0, false, {WEAP_RAILGUN, WEAP_MACHINEGUN}, 2.0f, 1.6f, 0.2f, 2, false, 0.4f,
+		1.0f, 1.0f, 1.0f, 1.2f, 0.5f, 0.8f, true, 40},
+	/* Rockets, grenade launcher and mortar; throws grenades and mines often. */
+	{"grenadier", 0, false, {WEAP_ROCKETLAUNCHER, WEAP_GRENADELAUNCHER, WEAP_BFG}, 1.6f, 1.2f, 0.35f, 4, true, 1 / 3.0f,
+		1.0f, 1.0f, 1.0f, 1.5f, 2.5f, 1.0f, false, 0},
+	/* Collects health and armor, breaks off early to heal, does not chase. */
+	{"cautious", 0, false, {WEAP_MACHINEGUN, WEAP_CHAINGUN}, 1.1f, 1.3f, 0.25f, 3, false, 0.6f,
+		2.0f, 2.0f, 0.8f, 1.0f, 1.0f, 1.3f, true, 22},
+	/* A notch harder: sees almost all around, remembers and chases for long. */
+	{"hunter", 1, false, {WEAP_CHAINGUN, WEAP_MACHINEGUN, WEAP_SMG}, 1.4f, 0.9f, -0.2f, 8, true, 0.25f,
+		0.9f, 1.0f, 1.0f, 1.0f, 1.0f, 1.2f, false, 0},
+	/* A notch easier: narrow view, short memory, no grenades, barely dodges. */
+	{"recruit", -1, false, {0}, 0, 1.0f, 0.6f, 2, true, 1 / 3.0f,
+		1.2f, 1.0f, 0.7f, 1.0f, 0, 0.3f, false, 0},
+};
+
+const bot_personality_t *
+BotCombat_Personality(const edict_t *ent)
+{
+	const char *name = ent->client ? Info_ValueForKey(ent->client->pers.userinfo, "personality") : "";
+	for (int i = 1; i < ARRLEN(personalities); i++)
+	{
+		if (!Q_stricmp(name, personalities[i].name))
+			return &personalities[i];
+	}
+	return &personalities[0];
+}
+
+void
+BotCombat_CheckPersonality(const edict_t *ent)
+{
+	const char *name = Info_ValueForKey(ent->client->pers.userinfo, "personality");
+	if (*name && BotCombat_Personality(ent) == &personalities[0] && Q_stricmp(name, "regular"))
+		gi.dprintf("Unknown bot personality \"%s\" for %s, using regular. Use regular, rusher, sniper, "
+			"grenadier, cautious, hunter or recruit.\n", name, ent->client->pers.netname);
+}
+
 static int
 BotCombat_Difficulty(void)
 {
@@ -126,9 +172,26 @@ BotCombat_WeaponPreference(const edict_t *ent, const gitem_t *weapon)
 {
 	static const int favorites[] = {WEAP_RAILGUN, WEAP_ROCKETLAUNCHER, WEAP_MACHINEGUN, WEAP_HYPERBLASTER};
 	const bot_weapon_t *profile = BotCombat_Profile(weapon);
+	const bot_personality_t *style = BotCombat_Personality(ent);
 	if (!profile)
 		return 0;
-	return profile->value + (weapon->weapmodel == favorites[(ent - g_edicts) % ARRLEN(favorites)] ? 1.1f : 0);
+	if (style->slot_favorite)
+		return profile->value + (weapon->weapmodel == favorites[(ent - g_edicts) % ARRLEN(favorites)] ?
+			style->favorite_bonus : 0);
+	for (int i = 0; i < ARRLEN(style->favorites) && style->favorites[i]; i++)
+	{
+		if (weapon->weapmodel == style->favorites[i])
+			return profile->value + style->favorite_bonus;
+	}
+	return profile->value;
+}
+
+/* The match's bot_difficulty, moved by the bot's personality. */
+static int
+BotCombat_Skill(const edict_t *ent)
+{
+	int skill = BotCombat_Difficulty() + BotCombat_Personality(ent)->skill;
+	return Q_clamp(skill, 0, (int)ARRLEN(difficulties) - 1);
 }
 
 static qboolean
@@ -232,7 +295,8 @@ BotCombat_Observe(edict_t *ent, bot_combat_t *combat)
 	edict_t *best = NULL;
 	vec3_t eye, forward, center;
 	float best_score = 0, best_distance = 0;
-	int i, difficulty = BotCombat_Difficulty();
+	int i, difficulty = BotCombat_Skill(ent);
+	const bot_personality_t *style = BotCombat_Personality(ent);
 	qboolean was_visible = combat->visible;
 
 	combat->visible = false;
@@ -253,7 +317,7 @@ BotCombat_Observe(edict_t *ent, bot_combat_t *combat)
 		VectorSubtract(other->s.origin, eye, delta);
 		distance = VectorNormalize(delta);
 		if (distance > 2500 || (i != combat->enemy && distance > 160 &&
-			DotProduct(forward, delta) < 0.35f))
+			DotProduct(forward, delta) < style->view))
 			continue;
 		score = distance * (i == combat->enemy ? 0.7f : 1);
 		if ((best && score >= best_score) || !gi.inPVS(eye, other->s.origin) ||
@@ -272,7 +336,7 @@ BotCombat_Observe(edict_t *ent, bot_combat_t *combat)
 	BotCombat_Track(ent, combat, difficulty, !was_visible || best != &g_edicts[combat->enemy] ||
 		difficulty != combat->difficulty);
 	combat->enemy = best - g_edicts;
-	combat->seen_until = level.time + 4;
+	combat->seen_until = level.time + style->memory;
 	combat->visible = true;
 	combat->distance = best_distance;
 	VectorCopy(best->s.origin, combat->last_seen);
@@ -412,7 +476,8 @@ qboolean
 BotCombat_PrepareThrow(edict_t *ent, bot_combat_t *combat)
 {
 	edict_t *enemy = &g_edicts[combat->enemy];
-	if (!combat->visible || level.framenum < combat->react_frame || !ent->groundentity)
+	if (!combat->visible || level.framenum < combat->react_frame || !ent->groundentity ||
+		!BotCombat_Personality(ent)->throws)
 	{
 		combat->throw_item = NULL;
 		return false;
@@ -601,6 +666,7 @@ void
 BotCombat_Run(edict_t *ent, bot_combat_t *combat, edict_t *perch)
 {
 	const bot_difficulty_t *settings = &difficulties[combat->difficulty];
+	const bot_personality_t *style = BotCombat_Personality(ent);
 	int i;
 
 	for (i = 0; i < BOT_MOVES_PER_FRAME && ent->health > 0; i++)
@@ -660,13 +726,15 @@ BotCombat_Run(edict_t *ent, bot_combat_t *combat, edict_t *perch)
 
 		if (opponent && !perch && ent->groundentity)
 		{
-			float preferred = profile ? Q_min(310, profile->preferred) : 220;
+			float weapon_range = profile ? Q_min(310, profile->preferred) : 220;
+			float preferred = weapon_range * style->range;
 			cmd.forwardmove = distance > preferred + 50 ? 175 :
 				distance < preferred - 55 ? -125 : 0;
 			if (weapon && weapon->weapmodel == WEAP_KNIFE)
 				cmd.forwardmove = distance > 36 ? 210 : 0;
-			if (distance < 550 && preferred > 76)
-				cmd.sidemove = ((level.framenum / 7 + (ent - g_edicts)) & 1) ? 125 : -125;
+			if (distance < 550 && weapon_range > 76)
+				cmd.sidemove = (short)(((level.framenum / 7 + (ent - g_edicts)) & 1) ? 125 * style->strafe :
+					-125 * style->strafe);
 			if (cmd.forwardmove || cmd.sidemove)
 				BotCombat_FindFooting(ent, angles, &cmd);
 		}
@@ -684,7 +752,7 @@ BotCombat_Run(edict_t *ent, bot_combat_t *combat, edict_t *perch)
 				BotCombat_ThrowPath(ent, opponent, params, mine, ent->client->v_angle, landing))
 			{
 				PP_ThrowQuickGrenade(ent, item);
-				combat->throw_after = level.time + (mine ? 7 : 4);
+				combat->throw_after = level.time + (mine ? 7 : 4) / style->throws;
 			}
 			return;
 		}

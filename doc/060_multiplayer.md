@@ -156,8 +156,25 @@ A hosted match adds as many bots as **Max Players** allows after reserving a
 slot for the host. Split-screen reserves a slot for each local player and
 adds the selected bots to the match.
 
-From the host or dedicated server console, run `addbot` or `addbot "Name"` on
-an active deathmatch map. Bots use player slots, collect supplies, and fight
+From the host or dedicated server console, run `addbot`, `addbot "Name"`,
+`addbot "Name" blue` or `addbot "Name" blue sniper` on an active deathmatch
+map. The optional colour is any soldier skin (`blue`, `gray`, `green`,
+`orange`, `pink`, `purple`, `red`, `skin`, `tan`, `white`); without one a bot
+is green. Team Deathmatch still assigns team colours. The optional
+personality changes how the bot plays; without one it is `regular`:
+
+| Personality | Plays |
+|---|---|
+| `regular` | As every bot did before personalities. |
+| `rusher` | Prefers shotguns and the flamethrower, fights at half the usual distance, chases for 6 s, keeps fighting down to a fifth of its health, cares less for armor. |
+| `sniper` | Prefers the sniper rifle and the rifle, keeps 1.6 times the usual distance, holds a sniper perch for 40 s, never chases, rarely throws. |
+| `grenadier` | Prefers rockets, the grenade launcher and the mortar, wants more ammunition, throws grenades and mines 2.5 times as often. |
+| `cautious` | Values health and armor twice as much, leaves a fight to heal below 60% health, keeps its distance, dodges more, never chases. |
+| `hunter` | One difficulty step harder, notices opponents almost all around it, remembers and chases them for 8 s, prefers machine guns. |
+| `recruit` | One difficulty step easier, notices only what is in front of it, forgets after 2 s, never throws grenades, barely dodges. |
+
+The difficulty step moves from `bot_difficulty` and stops at `easy` and
+`brutal`. Bots use player slots, collect supplies, and fight
 opponents they can see. They choose from loaded weapons based on distance and
 can follow an opponent's last known position. They release the trigger when
 they lose sight and start knife swings only within melee reach. Use

@@ -28,7 +28,8 @@
 
 #include "header/server.h"
 
-static qboolean SV_AddBot(const char *requested_name);
+static qboolean SV_AddBot(const char *requested_name, const char *requested_color,
+		const char *personality);
 
 /*
  * Specify a list of master servers
@@ -336,7 +337,7 @@ SV_Map_f(void)
 	SV_GameMap(map);
 	for (int i = 0; i < bot_count; i++)
 	{
-		if (!SV_AddBot(""))
+		if (!SV_AddBot("", "", ""))
 			break;
 	}
 }
@@ -851,9 +852,45 @@ SV_BeginBots(void)
 	}
 }
 
-static qboolean
-SV_AddBot(const char *requested_name)
+/* A bot's colour is a soldier skin the game ships: "blue" or "soldier/blue".
+ * Anything else, or nothing, keeps the default green. */
+static void
+SV_BotSkin(const char *requested, char *skin, size_t size)
 {
+	char path[MAX_QPATH];
+	const char *color = requested;
+
+	Q_strlcpy(skin, "soldier/green", size);
+	if (!Q_strncasecmp(color, "soldier/", 8))
+	{
+		color += 8;
+	}
+	if (!*color || strlen(color) > 16)
+	{
+		return;
+	}
+	for (const char *p = color; *p; p++)
+	{
+		if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '_'))
+		{
+			Com_Printf("Unknown bot color \"%s\", using green.\n", requested);
+			return;
+		}
+	}
+	Com_sprintf(path, sizeof(path), "players/soldier/%s.png", color);
+	if (FS_LoadFile(path, NULL) == -1)
+	{
+		Com_Printf("Unknown bot color \"%s\", using green.\n", requested);
+		return;
+	}
+	Com_sprintf(skin, size, "soldier/%s", color);
+}
+
+static qboolean
+SV_AddBot(const char *requested_name, const char *requested_color,
+		const char *personality)
+{
+	char skin[MAX_QPATH];
 	client_t *cl;
 	edict_t *ent;
 	int slot;
@@ -885,7 +922,15 @@ SV_AddBot(const char *requested_name)
 	Info_SetValueForKey(cl->userinfo, "name", requested);
 	if (!*Info_ValueForKey(cl->userinfo, "name"))
 		Info_SetValueForKey(cl->userinfo, "name", name);
-	Info_SetValueForKey(cl->userinfo, "skin", "soldier/green");
+	SV_BotSkin(requested_color, skin, sizeof(skin));
+	Info_SetValueForKey(cl->userinfo, "skin", skin);
+	/* The game knows the personalities and warns about an unknown one. */
+	if (*personality)
+	{
+		char style[17];
+		Q_strlcpy(style, personality, sizeof(style));
+		Info_SetValueForKey(cl->userinfo, "personality", style);
+	}
 	cl->bot = true;
 	ent->svflags |= SVF_BOT;
 	if (!ge->ClientConnect(ent, cl->userinfo))
@@ -904,7 +949,7 @@ SV_AddBot(const char *requested_name)
 static void
 SV_AddBot_f(void)
 {
-	SV_AddBot(Cmd_Argv(1));
+	SV_AddBot(Cmd_Argv(1), Cmd_Argv(2), Cmd_Argv(3));
 }
 
 void
