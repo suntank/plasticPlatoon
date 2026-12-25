@@ -743,7 +743,8 @@ NET_GetPacket(netsrc_t sock, netadr_t *net_from, sizebuf_t *net_message)
 		{
 			err = WSAGetLastError();
 
-			if (err == WSAEWOULDBLOCK)
+			/* A reset says that nobody listens at an address asked earlier. */
+			if (err == WSAEWOULDBLOCK || err == WSAECONNRESET)
 			{
 				continue;
 			}

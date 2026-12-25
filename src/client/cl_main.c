@@ -955,6 +955,7 @@ CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, 
 	if (renderframe)
 	{
 		VID_CheckChanges();
+		M_KeepFirstScreen();
 		CL_PredictMovement();
 		SS_PredictLocalViews();
 
