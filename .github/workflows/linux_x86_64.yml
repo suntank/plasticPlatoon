@@ -75,6 +75,7 @@ jobs:
         sh tests/hud/run_tests.sh
         TEST_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" sh tests/match_rules/run_tests.sh
         TEST_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" sh tests/player_names/run_tests.sh
+        TEST_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" sh tests/records/run_tests.sh
         TEST_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" sh tests/feedback/run_tests.sh
         TEST_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" sh tests/fire_predict/run_tests.sh
         TEST_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" sh tests/lagcomp/run_tests.sh

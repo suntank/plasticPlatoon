@@ -783,7 +783,12 @@ player_die(edict_t *self, edict_t *inflictor, edict_t *attacker,
 			if (self->client->respawn_shop)
 				self->client->quartermaster.redraw = true;
 			else
-				Cmd_Help_f(self); /* show scores */
+			{
+				self->client->showinventory = self->client->showhelp = false;
+				self->client->showscores = true;
+				DeathmatchScoreboardMessage(self, self->enemy);
+				gi.unicast(self, true);
+			}
 		}
 
 		/* clear inventory: this is kind of ugly, but

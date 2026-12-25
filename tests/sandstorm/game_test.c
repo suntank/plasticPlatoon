@@ -16,6 +16,7 @@ extern void SP_target_platoon_intermission(edict_t *self);
 extern void Killed(edict_t *target, edict_t *inflictor, edict_t *attacker,
                    int damage, vec3_t point);
 extern void CheckDMRules(void);
+extern void Cmd_Score_f(edict_t *ent);
 extern void NoAmmoWeaponChange(edict_t *ent);
 extern void TossClientWeapon(edict_t *ent);
 extern void CopyToBodyQue(edict_t *ent);
@@ -107,7 +108,7 @@ static int model_index(char *name)
     assert(model_count<63);snprintf(model_names[++model_count],MAX_QPATH,"%s",name);return model_count;
 }
 static void unlink_entity(edict_t *self) { (void)self; }
-static char music_track[MAX_QPATH];
+static char music_track[MAX_QPATH], match_goal[64];
 static char awards_music[TEST_CLIENT_CAPACITY + 1][MAX_QPATH];
 static char player_skins[MAX_CLIENTS][MAX_QPATH];
 static int zombie_speed, zombie_jump;
@@ -119,6 +120,8 @@ static void config_string(int index, char *value)
         Q_strlcpy(player_skins[index - CS_PLAYERSKINS], value, MAX_QPATH);
     if (index == CS_CDTRACK)
         Q_strlcpy(music_track, value, sizeof(music_track));
+    if (index == CS_MATCH_GOAL)
+        Q_strlcpy(match_goal, value, sizeof(match_goal));
 }
 static void write_byte(int value)
 {
@@ -1077,7 +1080,7 @@ static void test_deathmatch_rewards(void)
     assert(!strcmp(music_track, PP_DM_MUSIC_PREFIX PP_MISSION_COMPLETE_MUSIC));
     assert(first->client->quartermaster.progress.sprues == 43 + 50 + 25 + 25 + 25);
     assert(second->client->quartermaster.progress.sprues == 25 + 25 + 25);
-    assert(strstr(layouts[1], "MATCH AWARDS") && strstr(layouts[1], "2-way tie"));
+    assert(strstr(layouts[1], "MATCH AWARDS") && strstr(layouts[1], "& 1 more"));
     assert(!strncmp(layouts[1], "dmawards 43 168 ", strlen("dmawards 43 168 ")));
     assert(strstr(layouts[2], "Most Healthy") && strstr(layouts[2], "+75 awards"));
     assert(strstr(layouts[1], DM_WINNER_LAYOUT "1 3 \"Green\" \"\" 0 -1\n"));
@@ -1269,7 +1272,7 @@ static void test_deathmatch_upgrades(void)
     DM_AwardMatchSprues();
     DM_SendAwards(player);
     assert(wallet->sprues == 71 + 150 + 75 + 75 + 75);
-    assert(strstr(layout_message, "Most Frags  +150") && strstr(layout_message, "+375 awards"));
+    assert(strstr(layout_message, "Most Kills  +150") && strstr(layout_message, "+375 awards"));
     deathmatch = &zero;
     puts("Multiplayer upgrade prices, all Bandolier caps, fractional bonuses and awards passed");
 }
@@ -1953,6 +1956,125 @@ static void test_team_match_scores(void)
     puts("Team frags, penalties, HUD stats, ties and team frag limit passed");
 }
 
+static const char *score_word;
+static int score_argc(void) { return score_word ? 2 : 1; }
+static char *score_argv(int i) { return i ? (char *)score_word : "score"; }
+
+/* What the newer client reads behind the positioned scores. */
+static void test_match_comments(void)
+{
+    enum { CROWD = 15 };
+    static cvar_t enabled = {.value = 1}, limit = {.value = 100}, minutes = {.value = 7.5f}, no_flags;
+    gclient_t *old_clients = game.clients;
+    int old_max = game.maxclients;
+    cvar_t *saved[] = {deathmatch, coop, sv_team_deathmatch, dmflags, fraglimit, timelimit};
+
+    game.clients = allocate(CROWD * sizeof(*game.clients), TAG_GAME);
+    game.maxclients = CROWD;
+    clients.value = CROWD;
+    reset();
+    deathmatch = &enabled;
+    coop = sv_team_deathmatch = &zero;
+    dmflags = &no_flags;
+    fraglimit = &limit;
+    timelimit = &minutes;
+    dm_match_mode = MATCH_DEATHMATCH;
+    match_goal[0] = 0;
+    DM_PublishGoal(true);
+    assert(!strcmp(match_goal, "100 7.5 1"));
+    match_goal[0] = 0;
+    DM_PublishGoal(false);
+    assert(!match_goal[0]); /* Only what changed goes out. */
+    limit.value = 50;
+    DM_PublishGoal(false);
+    assert(!strcmp(match_goal, "50 7.5 1"));
+
+    /* Equal scores share a rank, and the last row belongs to the reader. */
+    for (int i = 0; i < CROWD; ++i)
+    {
+        Q_strlcpy(game.clients[i].pers.netname, "WWWWWWWWWWWWWWW", sizeof(game.clients[i].pers.netname));
+        game.clients[i].resp.score = 100 - i / 2 * 2;
+        game.clients[i].deathmatch_round.stats[DM_FRAGS] = 20 + i;
+        game.clients[i].deathmatch_round.stats[DM_DEATHS] = i;
+    }
+    game.clients[2].resp.spectator = true;
+    DeathmatchScoreboardMessage(&g_edicts[1], NULL);
+    assert(strstr(layout_message, "client 0 32 0 100 ")); /* older clients */
+    const char *table = strstr(layout_message, DM_TABLE_LAYOUT);
+    assert(table && strstr(table, "dmtable 12 1 0 100 20 0 0 1 1 100 21 1 0 3 3 98 23 3 0 "));
+    assert(strstr(table, " 12 12 88 32 12 0\n"));
+    assert(table[strlen(table) - 1] == '\n');
+    DeathmatchScoreboardMessage(&g_edicts[15], NULL);
+    assert(strstr(layout_message, " 14 14 86 34 14 0\n"));
+    DeathmatchScoreboardMessage(&g_edicts[3], NULL); /* A spectator has no row. */
+    assert(!strstr(layout_message, " 2 98 22 2 0"));
+
+    /* The best score of anyone else. */
+    G_SetStats(&g_edicts[1]);
+    assert(game.clients[0].ps.stats[STAT_RIVAL_SCORE] == 100 && game.clients[0].ps.stats[STAT_RIVAL_PLAYER] == 2);
+    G_SetStats(&g_edicts[5]);
+    assert(game.clients[4].ps.stats[STAT_RIVAL_PLAYER] == 1);
+    for (int i = 1; i <= CROWD; ++i)
+        g_edicts[i].inuse = i == 1;
+    G_SetStats(&g_edicts[1]);
+    assert(!game.clients[0].ps.stats[STAT_RIVAL_SCORE] && !game.clients[0].ps.stats[STAT_RIVAL_PLAYER]);
+
+    /* A held key asks for a state, an older client for the other one. */
+    int (*old_argc)(void) = gi.argc;
+    char *(*old_argv)(int) = gi.argv;
+    gclient_t *reader = &game.clients[0];
+    gi.argc = score_argc;
+    gi.argv = score_argv;
+    score_word = "1";
+    Cmd_Score_f(&g_edicts[1]);
+    assert(reader->showscores);
+    Cmd_Score_f(&g_edicts[1]);
+    assert(reader->showscores);
+    score_word = "0";
+    Cmd_Score_f(&g_edicts[1]);
+    Cmd_Score_f(&g_edicts[1]);
+    assert(!reader->showscores);
+    score_word = NULL;
+    Cmd_Score_f(&g_edicts[1]);
+    assert(reader->showscores);
+    /* Killed with the scores open: they stay, and so do the updates. */
+    layout_message[0] = 0;
+    test_round_kill(&g_edicts[1], &g_edicts[0], MOD_FALLING);
+    assert(reader->showscores && strstr(layout_message, DM_TABLE_LAYOUT));
+    g_edicts[1].deadflag = DEAD_DEAD;
+    Cmd_Score_f(&g_edicts[1]);
+    assert(reader->showscores);
+    g_edicts[1].deadflag = DEAD_NO;
+    level.intermissiontime = 1;
+    Cmd_Score_f(&g_edicts[1]);
+    assert(reader->showscores);
+    level.intermissiontime = 0;
+    gi.argc = old_argc;
+    gi.argv = old_argv;
+
+    /* The longest message still fits, and nothing in it is cut. */
+    for (int i = 0; i < CROWD; ++i)
+    {
+        g_edicts[i + 1].inuse = true;
+        game.clients[i].resp.spectator = false;
+        game.clients[i].resp.score = -10000 - i;
+        game.clients[i].ping = 999;
+        game.clients[i].resp.enterframe = -600 * 999;
+        game.clients[i].deathmatch_round.stats[DM_FRAGS] = 9999;
+        game.clients[i].deathmatch_round.stats[DM_DEATHS] = 9999;
+    }
+    DeathmatchScoreboardMessage(&g_edicts[2], &g_edicts[1]);
+    printf("Longest scores: %d of 1023 bytes\n", (int)strlen(layout_message));
+    assert(strstr(layout_message, DM_TABLE_LAYOUT) && layout_message[strlen(layout_message) - 1] == '\n');
+
+    game.clients = old_clients;
+    game.maxclients = clients.value = old_max;
+    deathmatch = saved[0]; coop = saved[1]; sv_team_deathmatch = saved[2];
+    dmflags = saved[3]; fraglimit = saved[4]; timelimit = saved[5];
+    reset();
+    puts("Match goal, table comment, shared ranks and the best rival passed");
+}
+
 static void mode_step(int frames)
 {
     for (int i = 0; i < frames; ++i)
@@ -2049,7 +2171,8 @@ static void test_hills(void)
     }
     mode_step(1);
     int x = stats[STAT_OBJECTIVE_A];
-    assert((x == 1000 || x == 2000) && stats[STAT_OBJECTIVE] == HILL_OPEN);
+    assert((x == 1000 || x == 2000) && (stats[STAT_OBJECTIVE] & 3) == HILL_OPEN);
+    assert((stats[STAT_OBJECTIVE] >> 4) == PP_TEAM_GREEN);
     test_round_kill(c, a, MOD_BLASTER);
     assert(a->client->resp.score == 1 && DM_TeamScore(PP_TEAM_GREEN) == 1);
     test_round_kill(b, a, MOD_BLASTER | MOD_FRIENDLY_FIRE);
@@ -2058,15 +2181,15 @@ static void test_hills(void)
     VectorCopy(a->s.origin, b->s.origin);
     VectorSet(c->s.origin, x, 0, 200);
     mode_step(10);
-    assert(stats[STAT_OBJECTIVE] == HILL_GREEN && DM_TeamScore(PP_TEAM_GREEN) == 2);
+    assert((stats[STAT_OBJECTIVE] & 3) == HILL_GREEN && DM_TeamScore(PP_TEAM_GREEN) == 2);
     assert(a->client->resp.score == 2 && b->client->resp.score == 1);
     VectorCopy(a->s.origin, c->s.origin);
     mode_step(10);
-    assert(stats[STAT_OBJECTIVE] == HILL_CONTESTED && DM_TeamScore(PP_TEAM_GREEN) == 2);
+    assert((stats[STAT_OBJECTIVE] & 3) == HILL_CONTESTED && DM_TeamScore(PP_TEAM_GREEN) == 2);
     b->client->resp.spectator = true;
     a->health = 0;
     mode_step(10);
-    assert(stats[STAT_OBJECTIVE] == HILL_RED && DM_TeamScore(PP_TEAM_RED) == 1);
+    assert((stats[STAT_OBJECTIVE] & 3) == HILL_RED && DM_TeamScore(PP_TEAM_RED) == 1);
     mode_step(570);
     assert(stats[STAT_OBJECTIVE_A] != x && stats[STAT_OBJECTIVE_TIME] == 60);
     gi.cvar("sv_hilltime", "60", 0)->value = 0;
@@ -2097,12 +2220,12 @@ static void test_hills(void)
     VectorCopy(a->s.origin, b->s.origin);
     c->health = 0;
     mode_step(10);
-    assert(stats[STAT_OBJECTIVE] == HILL_CONTESTED && !a->client->resp.score);
+    assert((stats[STAT_OBJECTIVE] & 3) == HILL_CONTESTED && !a->client->resp.score);
     test_round_kill(b, a, MOD_BLASTER);
     assert(a->client->resp.score == 1);
     b->health = 0;
     mode_step(10);
-    assert(stats[STAT_OBJECTIVE] == HILL_GREEN && a->client->resp.score == 2);
+    assert((stats[STAT_OBJECTIVE] & 3) == HILL_GREEN && a->client->resp.score == 2);
     puts("Solo and team hills, kills, height, contesting, pickups, fallback and rotation passed");
 }
 
@@ -3770,6 +3893,7 @@ int main(int argc, char **argv)
     test_deathmatch_bot_shop();
     test_deathmatch_items();
     test_team_match_scores();
+    test_match_comments();
     test_map_playlist();
     test_team_awards_music();
     test_solo_awards_music();

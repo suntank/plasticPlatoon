@@ -1345,7 +1345,11 @@ typedef enum
 #define LAYOUT_COLLECTION 0x8000 /* This player's persistent collection is available */
 #define DM_AWARDS_DURATION 12
 #define DM_AWARD_COUNT 6
+#define DM_BEST_LAYOUT "\n// dmbest "
 #define DM_WINNER_LAYOUT "\n// dmwinner "
+/* <count> {rank playernum score kills deaths team}... */
+#define DM_TABLE_LAYOUT "\n// dmtable "
+#define DM_TABLE_ROWS 12
 #define QM_WEAPON_VISIBLE_ROWS 7
 /* The themed shop replaces this feedback prefix with the local confirm key. */
 #define QM_SELECT_HINT "Select to "
@@ -1634,6 +1638,9 @@ enum { LEAP_WAIT, LEAP_READY, LEAP_ACTIVE, LEAP_RELEASE };
 #define STAT_FB_DAMAGE_ATTACKER 43   /* attacker entity number, 0 for a fixed bearing */
 #define STAT_TEAM_GREEN_SCORE 44
 #define STAT_TEAM_RED_SCORE 45
+/* Without teams the same two words carry the best score of anyone else. */
+#define STAT_RIVAL_SCORE STAT_TEAM_GREEN_SCORE
+#define STAT_RIVAL_PLAYER STAT_TEAM_RED_SCORE /* player number + 1, 0 = nobody */
 /* Campaign has no team scoreboard. Each equipped rank occupies two bits. */
 #define STAT_CAMPAIGN_RANKS STAT_TEAM_GREEN_SCORE
 #define STAT_CAMPAIGN_THERMAL STAT_TEAM_RED_SCORE
@@ -1975,6 +1982,8 @@ PP_SoldierVoiceIndex(int choice, unsigned slot)
 #define CS_GENERAL (CS_PLAYERSKINS + MAX_CLIENTS)
 #define CS_ZOMBIE_SPEED CS_GENERAL
 #define CS_ZOMBIE_JUMP (CS_GENERAL + 1)
+/* "<score limit> <time limit in minutes> <points for a kill>", empty outside a match */
+#define CS_MATCH_GOAL (CS_GENERAL + 2)
 #define MAX_CONFIGSTRINGS (CS_GENERAL + MAX_GENERAL)
 
 /* player skinnum bit layout for modelindex==255 player entities */

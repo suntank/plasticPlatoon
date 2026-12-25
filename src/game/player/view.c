@@ -1345,14 +1345,15 @@ newanim:
 static void
 ClientUpdateLayouts(edict_t *ent)
 {
-	if ((level.framenum & 31) != 0)
-	{
-		return;
-	}
-	if (ent->client->showscores)
+	/* The scores count the seconds until a respawn. */
+	if (ent->client->showscores && level.framenum % 10 == 0)
 	{
 		DeathmatchScoreboardMessage(ent, ent->enemy);
 		gi.unicast(ent, false);
+	}
+	if ((level.framenum & 31) != 0)
+	{
+		return;
 	}
 	if (ent->client->showhelp)
 	{

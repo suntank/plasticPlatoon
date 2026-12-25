@@ -14,7 +14,7 @@ static const struct
 	const char *name;
 	int sprues;
 } awards[DM_METRIC_COUNT] = {
-	[DM_FRAGS] = {"Most Frags", 50},
+	[DM_FRAGS] = {"Most Kills", 50},
 	[DM_DEATHS] = {"Most Deaths", 25},
 	[DM_AMMO] = {"Most Ammo", 25},
 	[DM_HEALTH] = {"Most Healthy", 25},
@@ -606,6 +606,7 @@ DM_RewardFrag(edict_t *player, edict_t *victim)
 		DM_DropSprues(victim);
 	}
 	DM_AddStat(&round->stats[DM_FRAGS], 1);
+	Progress_Frag(player);
 	QM_CreditSprues(player, reward, false);
 }
 
@@ -624,6 +625,7 @@ DM_AwardMatchSprues(void)
 	qboolean teams = DM_IsTeamMatch();
 
 	MatchLog_MatchEnd();
+	Progress_MatchEnd();
 	memset(results, 0, sizeof(results));
 	memset(&match_winner, 0, sizeof(match_winner));
 	if (teams)
@@ -734,8 +736,8 @@ DM_SendAwards(const edict_t *player)
 
 		if (results[i].winners > 1)
 		{
-			Com_sprintf(winner, sizeof(winner), "%.8s / %d-way tie (%d)",
-				won ? "You" : results[i].name, results[i].winners, results[i].best);
+			Com_sprintf(winner, sizeof(winner), "%s & %d more (%d)",
+				won ? "You" : results[i].name, results[i].winners - 1, results[i].best);
 		}
 		else if (results[i].winners)
 		{
@@ -765,6 +767,17 @@ DM_SendAwards(const edict_t *player)
 			match_winner.score, match_winner.names[0], match_winner.names[1],
 			match_winner.playernums[0], match_winner.playernums[1]), sizeof(layout));
 	}
+	char first[32], second[32];
+	if (Progress_BestLines(player, first, second))
+	{
+		/* All or nothing: a cut comment would show half a name. */
+		const char *best = va(DM_BEST_LAYOUT "\"%s\" \"%s\"\n", first, second);
+		if (strlen(layout) + strlen(best) < sizeof(layout))
+		{
+			Q_strlcat(layout, best, sizeof(layout));
+		}
+	}
+	DM_AppendTable(layout, sizeof(layout), player, 6);
 	gi.WriteByte(svc_layout);
 	gi.WriteString(layout);
 }

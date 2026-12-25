@@ -241,7 +241,7 @@ pays a bounty of 2 Sprues per kill in it (`sv_streak_bounty`). Switchyard and Ti
 loose Sprues worth 1 and packs worth 20. Pickups pay the collector and
 respawn after 30 seconds for loose Sprues or 60 seconds for packs.
 
-The awards screen pays 50 Sprues for Most Frags. Most Deaths, Most Ammo,
+The awards screen pays 50 Sprues for Most Kills. Most Deaths, Most Ammo,
 Most Healthy, Longest Streak, and Most Sprues Found each pay 25. Tied
 players each earn the full payout. Categories with zero activity are skipped.
 Most Ammo counts rounds added by arena pickups, including ammo bundled with
