@@ -32,7 +32,9 @@ make -j4 all
 
 The PC launcher opens the main menu in borderless fullscreen at your desktop
 resolution. Use `./release/play-portable.sh` to launch with your saved display
-settings. Choose **New game / saves → Medium** to start in the
+settings. **PLAY** joins a game on your network or the server you were on last.
+When there is none it offers the campaign, or a match against five bots.
+Choose **Campaign → New game** to start in the
 [Green Army barracks](maps/README-sandstorm.md#green-army-base). Leave the
 barracks, turn right and approach the map table to hear the General. When
 he finishes, walk through the Deploy door to enter Garden Infiltration.

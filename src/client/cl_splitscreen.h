@@ -238,6 +238,7 @@ typedef struct
 	int difficulty;
 	float rescue[3]; /* bleedout seconds, revive seconds, revived health percent */
 	int bot_count;
+	qboolean bot_roster; /* the soldiers of bots.json, by name */
 	int bot_difficulty;
 	qboolean team_deathmatch;
 	pp_match_t match_mode;

@@ -33,7 +33,6 @@ void IN_GetClipboardText(char *out, size_t n);
 int IN_SetClipboardText(const char *s);
 
 static void Action_Draw(menuaction_s *a);
-static void Menu_DrawStatusBar(const char *string);
 static void MenuList_Draw(menulist_s *l);
 static void Separator_Draw(menuseparator_s *s);
 static void Slider_DoSlide(menuslider_s *s, int dir);
