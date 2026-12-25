@@ -83,7 +83,8 @@ void SCR_DrawHUDStat(int x, int y, int icon_index, const char *label, int value,
 void SCR_DrawTankReticle(const refdef_t *view, float dx, float dy);
 void SCR_DrawGrenadeHUD(const player_state_t *ps, int right, int y, float scale);
 void SCR_DrawSpruesHUD(const player_state_t *ps, int right, int y, float scale, qboolean compact);
-void SCR_DrawObjective(const player_state_t *ps, int x, int y, int width, float scale);
+qboolean SCR_MatchScoreLine(const player_state_t *ps, char *text, size_t size);
+qboolean SCR_DrawObjective(const player_state_t *ps, int x, int y, int width, float scale);
 void SCR_DrawTeamScores(const player_state_t *ps, int x, int y, int width, float scale);
 void SCR_DrawLoadoutHUD(const player_state_t *ps, int slot, int x, int y, float scale);
 void SCR_DrawRescueHUD(const player_state_t *ps, int local_player,

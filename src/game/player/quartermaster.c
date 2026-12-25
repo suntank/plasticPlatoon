@@ -380,6 +380,117 @@ QM_ShopEnabled(void)
 	return false;
 }
 
+/* Everything a player can own has one number, so that a profile can remember
+ * the newest purchases. Never change the order: it is in saved files. */
+enum { THING_NONE, THING_PERK, THING_ULTIMATE, THING_MUTATION, THING_ZOMBIE_ULTIMATE, THING_UPGRADE };
+
+int
+QM_OwnedLevel(const gclient_t *client, int thing)
+{
+	const dm_loadout_t *kit = &client->loadout;
+	int id = thing % 32;
+	switch (thing / 32)
+	{
+		case THING_NONE: return 0;
+		case THING_PERK: return id < PERK_COUNT && (kit->owned_perks & (1u << id));
+		case THING_ULTIMATE: return id > ULT_NONE && id < ULT_COUNT && (kit->owned_ultimates & (1u << id));
+		case THING_MUTATION: return id < MUT_COUNT && (kit->owned_mutations & (1u << id));
+		case THING_ZOMBIE_ULTIMATE:
+			return id > ZULT_NONE && id < ZULT_COUNT && (kit->owned_zombie_ultimates & (1u << id));
+	}
+	return id < QM_UPGRADE_COUNT ? client->quartermaster.progress.tier[id] :
+		id < QM_TRACK_COUNT ? kit->zombie_tier[id - QM_THICK_SKIN] : 0;
+}
+
+static void
+QM_ThingName(int thing, int level, char out[48])
+{
+	const pp_offer_def_t *const offers[] = {NULL, pp_perks, pp_ultimates, pp_mutations, pp_zombie_ultimates};
+	int id = thing % 32;
+	if (thing / 32 < THING_UPGRADE)
+		Q_strlcpy(out, offers[thing / 32][id].name, 48);
+	else
+		Com_sprintf(out, 48, "%s %s", pp_upgrades[id].name, tier_names[Q_clamp(level, 0, QM_DM_TIERS)]);
+}
+
+/* What the shop asks for the next level, or -1 if it does not sell it. */
+static int
+QM_ThingCost(const gclient_t *client, int thing)
+{
+	int id = thing % 32, state = RULE_DISABLED, cost = 0;
+	int level = QM_OwnedLevel(client, thing);
+	switch (thing / 32)
+	{
+		case THING_NONE:
+			return -1;
+		case THING_PERK:
+			if (id >= PERK_COUNT || !QM_PageEnabled(QM_PAGE_PERKS)) return -1;
+			state = QM_OfferState(true, id);
+			cost = QM_Price(true, id);
+			break;
+		case THING_ULTIMATE:
+			if (id <= ULT_NONE || id >= ULT_COUNT || !QM_PageEnabled(QM_PAGE_ULTIMATES)) return -1;
+			state = QM_OfferState(false, id);
+			cost = QM_Price(false, id);
+			break;
+		case THING_MUTATION:
+			if (id >= MUT_COUNT || !QM_PageEnabled(QM_PAGE_MUTATIONS)) return -1;
+			state = QM_ZombieState(true, id);
+			cost = pp_rules.mutations[id].cost;
+			break;
+		case THING_ZOMBIE_ULTIMATE:
+			if (id <= ZULT_NONE || id >= ZULT_COUNT || !QM_PageEnabled(QM_PAGE_ZOMBIE_ULTIMATES)) return -1;
+			state = QM_ZombieState(false, id);
+			cost = pp_rules.zombie_ultimates[id].cost;
+			break;
+		default:
+			return id < QM_TRACK_COUNT && level < QM_MaxTier(id) ? QM_UpgradePrice(id, level) : -1;
+	}
+	return state == RULE_PURCHASABLE && !level ? cost : -1;
+}
+
+/* The newest things owned, at most three and then "+n", and the cheapest one
+ * still for sale. */
+void
+QM_ProgressWords(const gclient_t *client, const int recent[2], char *owned, size_t owned_size,
+	char *next, size_t next_size, int *cost)
+{
+	int named = 0, more = 0, cheapest = -1;
+	char name[48];
+	owned[0] = next[0] = 0;
+	*cost = 0;
+	for (int i = -2; i < QM_THINGS; ++i)
+	{
+		int thing = i < 0 ? recent[i + 2] : i;
+		int level = QM_OwnedLevel(client, thing);
+		if (i < 0 ? i == -1 && thing == recent[0] : thing == recent[0] || thing == recent[1])
+			continue;
+		if (level && named < 3)
+		{
+			QM_ThingName(thing, level, name);
+			Q_strlcat(owned, va("%s%s", named++ ? "," : "", name), owned_size);
+		}
+		else if (level)
+			more++;
+	}
+	if (more)
+		Q_strlcat(owned, va(",+%d", more), owned_size);
+	for (int i = 0; i < QM_THINGS; ++i)
+	{
+		int price = QM_ThingCost(client, i);
+		if (price >= 0 && (cheapest < 0 || price < *cost))
+		{
+			cheapest = i;
+			*cost = price;
+		}
+	}
+	if (cheapest >= 0)
+	{
+		QM_ThingName(cheapest, QM_OwnedLevel(client, cheapest) + 1, name);
+		Q_strlcpy(next, name, next_size);
+	}
+}
+
 typedef struct
 {
 	const char *name;

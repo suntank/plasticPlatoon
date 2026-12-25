@@ -1,4 +1,5 @@
 /* Reply commands shared by the menu and the client command filter. */
+SERVER_REPLY("pp_progress", Play_Cmd_Progress)
 SERVER_REPLY("ppm_begin", SM_Cmd_Begin)
 SERVER_REPLY("ppm_auth", SM_Cmd_Auth)
 SERVER_REPLY("ppm_kv", SM_Cmd_Kv)

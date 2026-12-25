@@ -792,6 +792,23 @@ DM_ModeFrame(void)
 	dm_match_mode = MATCH_DEATHMATCH;
 }
 
+/* What wins the match, for the words on the players' screens. */
+void
+DM_PublishGoal(qboolean new_map)
+{
+	static char published[32];
+	int kill = dm_match_mode == MATCH_DEATHMATCH ? DM_ModeValue(MR_DM_FRAG) :
+		dm_match_mode == MATCH_HILL ? DM_ModeValue(MR_HILL_FRAG) : 0;
+	const char *goal = va("%d %g %d", (int)ceilf(Q_clamp(fraglimit->value, 0, 99999)),
+		Q_clamp(timelimit->value, 0, 9999), kill);
+
+	if (new_map || strcmp(goal, published))
+	{
+		Q_strlcpy(published, goal, sizeof(published));
+		gi.configstring(CS_MATCH_GOAL, published);
+	}
+}
+
 static void
 WritePoint(short *dest, const vec3_t point)
 {
@@ -807,7 +824,8 @@ DM_ModeStats(edict_t *ent)
 	stats[STAT_OBJECTIVE_TIME] = Q_max(0, (match.deadline - level.framenum + 9) / 10);
 	if (dm_match_mode == MATCH_HILL && match.site_count)
 	{
-		stats[STAT_OBJECTIVE] = match.hill_color;
+		/* The own side in the same bits as with flags. Older clients mask it. */
+		stats[STAT_OBJECTIVE] = match.hill_color | (DM_IsTeamMatch() ? (int)DM_PlayerTeam(ent) << 4 : 0);
 		stats[STAT_OBJECTIVE_B] = match.site_items[match.site];
 		stats[STAT_OBJECTIVE_B+2] = DM_ModeValue(MR_HILL_RADIUS);
 		stats[STAT_OBJECTIVE_B+1] = Alive(ent) &&

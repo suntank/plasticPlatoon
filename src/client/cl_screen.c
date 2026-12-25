@@ -1118,6 +1118,9 @@ SCR_RangeHUD(char *layout, int left, int top, int width, int height)
 	}
 }
 
+/* The corner bar shows these numbers and icons of the status bar already. */
+static qboolean corner_bar_drawn;
+
 static void
 SCR_ExecuteViewportLayout(char *s, const frame_t *frame, int playernum,
 	int left, int top, int width, int height, float scale)
@@ -1208,6 +1211,12 @@ SCR_ExecuteViewportLayout(char *s, const frame_t *frame, int playernum,
 			/* draw a pic from a stat number */
 			token = COM_Parse(&s);
 			index = (int)strtol(token, (char **)NULL, 10);
+
+			if (corner_bar_drawn && (index == STAT_HEALTH_ICON || index == STAT_AMMO_ICON ||
+				index == STAT_ARMOR_ICON || index == STAT_SELECTED_ICON))
+			{
+				continue;
+			}
 
 			if ((index < 0) || (index >= MAX_STATS))
 			{
@@ -1395,8 +1404,17 @@ SCR_ExecuteViewportLayout(char *s, const frame_t *frame, int playernum,
 			token = COM_Parse(&s);
 			width = (int)strtol(token, (char **)NULL, 10);
 			token = COM_Parse(&s);
+			if (corner_bar_drawn && (int)strtol(token, (char **)NULL, 10) == STAT_FRAGS)
+			{
+				continue;
+			}
 			value = frame->playerstate.stats[(int)strtol(token, (char **)NULL, 10)];
 			SCR_DrawFieldScaled(x, y, 0, width, value, scale);
+			continue;
+		}
+
+		if (corner_bar_drawn && (!strcmp(token, "hnum") || !strcmp(token, "anum") || !strcmp(token, "rnum")))
+		{
 			continue;
 		}
 
@@ -1924,7 +1942,24 @@ SCR_DrawSpruesHUD(const player_state_t *ps, int right, int y, float scale, qbool
 		true, scale, compact ? scale * 0.5f : scale);
 }
 
-void
+/* One line on a dark strip at the top of a view. */
+static void
+SCR_DrawStrip(const char *label, int x, int y, int width, float scale)
+{
+	int len = strlen(label);
+	int glyph = Q_min((width - 8) / (len + 1), Q_max(6, (int)(8 * scale)));
+	if (glyph < 4) return;
+	int w = (len + 1) * glyph;
+	x += (width - w) / 2;
+	Draw_Fill(x, y, w, glyph * 3 / 2, PP_UI_SURFACE);
+	Draw_Fill(x, y + glyph * 3 / 2, w, 1, PP_UI_BRASS);
+	DrawStringScaled(x + glyph / 2, y + glyph / 4, label, glyph / 8.0f);
+}
+
+static qboolean SCR_MatchStripHidden(const player_state_t *ps);
+
+/* False if there is nothing to say. */
+qboolean
 SCR_DrawObjective(const player_state_t *ps, int x, int y, int width, float scale)
 {
 	const short *stats = ps->stats;
@@ -1932,7 +1967,7 @@ SCR_DrawObjective(const player_state_t *ps, int x, int y, int width, float scale
 	int seconds = stats[STAT_OBJECTIVE_TIME], target = -1;
 	char label[80];
 	if (!mode || scale <= 0 || (stats[STAT_LAYOUTS] &
-		(LAYOUT_DM_AWARDS | LAYOUT_QUARTERMASTER | LAYOUT_RESPAWN_SHOP))) return;
+		(LAYOUT_DM_AWARDS | LAYOUT_QUARTERMASTER | LAYOUT_RESPAWN_SHOP)) || SCR_MatchStripHidden(ps)) return false;
 	if (mode == MATCH_HILL)
 	{
 		static const char *names[] = {"OPEN", "GREEN", "RED", "CONTESTED"};
@@ -1963,7 +1998,7 @@ SCR_DrawObjective(const player_state_t *ps, int x, int y, int width, float scale
 	else if (state == ROUND_WAITING)
 		Q_strlcpy(label, stats[STAT_LAYOUTS] & LAYOUT_TEAM_DEATHMATCH ? "WAITING FOR BOTH TEAMS" : "WAITING FOR PLAYERS", sizeof(label));
 	else if (state == ROUND_OVER)
-		return; /* One shared result is drawn above all player views. */
+		return false; /* One shared result is drawn above all player views. */
 	else if (state == ROUND_COUNTDOWN)
 		Com_sprintf(label, sizeof(label), "ROUND STARTS IN %ds", seconds);
 	else if (mode == MATCH_ZOMBIES)
@@ -1994,14 +2029,8 @@ SCR_DrawObjective(const player_state_t *ps, int x, int y, int width, float scale
 			yaw < 25 || yaw > 335 ? "AHEAD" : yaw < 145 ? "LEFT" : yaw > 215 ? "RIGHT" : "BEHIND";
 		Q_strlcat(label, va("  %s%s", direction, delta[2] > 80 ? " UP" : delta[2] < -80 ? " DOWN" : ""), sizeof(label));
 	}
-	int len = strlen(label);
-	int glyph = Q_min((width - 8) / (len + 1), Q_max(6, (int)(8 * scale)));
-	if (glyph < 4) return;
-	int w = (len + 1) * glyph;
-	x += (width - w) / 2;
-	Draw_Fill(x, y, w, glyph * 3 / 2, PP_UI_SURFACE);
-	Draw_Fill(x, y + glyph * 3 / 2, w, 1, PP_UI_BRASS);
-	DrawStringScaled(x + glyph / 2, y + glyph / 4, label, glyph / 8.0f);
+	SCR_DrawStrip(label, x, y, width, scale);
+	return true;
 }
 
 void
@@ -2206,6 +2235,9 @@ SCR_DrawRescueMarker(const refdef_t *view, const centity_t *teammate,
 	DrawStringScaled(x, y, "+", glyph / 8.0f);
 }
 
+static qboolean SCR_DrawMatchLayout(char *layout, const player_state_t *ps, int playernum,
+	const ss_local_player_t *slot, int x, int y, int w, int h);
+
 static void
 SCR_ExecuteLayoutString(char *s)
 {
@@ -2228,6 +2260,20 @@ SCR_DrawViewportLayout(char *layout, const frame_t *frame, int playernum,
 	float scale;
 
 	if (!layout || !layout[0] || !frame || width <= 0 || height <= 0)
+	{
+		return;
+	}
+
+	const ss_local_player_t *slot = SS_GetSlot(0);
+	for (int i = 1; i < SS_MAX_LOCAL_PLAYERS && playernum != cl.playernum; i++)
+	{
+		const ss_local_player_t *guest = SS_GetSlot(i);
+		if (guest && guest->active && guest->playernum == playernum)
+		{
+			slot = guest;
+		}
+	}
+	if (SCR_DrawMatchLayout(layout, &frame->playerstate, playernum, slot, left, top, width, height))
 	{
 		return;
 	}
@@ -3734,6 +3780,32 @@ SCR_DMReadWinner(char *layout, dm_match_winner_t *winner)
 	return winner->names[0][0] && (count == 1 || winner->names[1][0]);
 }
 
+/* The best round, in the corner beside the title. The server words it. */
+static void
+SCR_DMDrawBest(const quartermaster_canvas_t *canvas, char *layout)
+{
+	char *cursor = strstr(layout, DM_BEST_LAYOUT);
+	char lines[2][24];
+
+	if (!cursor || !strchr(cursor + 1, '\n'))
+	{
+		return;
+	}
+	cursor += sizeof(DM_BEST_LAYOUT) - 1;
+	for (int i = 0; i < ARRLEN(lines); i++)
+	{
+		Q_strlcpy(lines[i], cursor ? COM_Parse(&cursor) : "", sizeof(lines[i]));
+	}
+	if (!lines[0][0])
+	{
+		return;
+	}
+	SCR_QMFill(canvas, 187, 18, 113, 22, PP_UI_ROW);
+	SCR_QMFill(canvas, 187, 18, 1, 22, PP_UI_BRASS);
+	SCR_QMText(canvas, 191, 21, lines[0], 19, 0.7f, true);
+	SCR_QMText(canvas, 191, 31, lines[1], 22, 0.6f, false);
+}
+
 static void
 SCR_DMCenterText(const quartermaster_canvas_t *canvas, int center, int y, const char *text, float size,
 	qboolean accent)
@@ -4095,6 +4167,7 @@ SCR_DrawDeathmatchAwards(char *layout, const frame_t *frame, int left, int top, 
 	SCR_QMFill(&canvas, 10, 11, 300, 218, PP_UI_SURFACE);
 	SCR_QMText(&canvas, 20, 21 + (int)(5 * (1 - title)), has_winner ? "MATCH AWARDS" : "MATCH COMPLETE",
 		14, 1.7f, false);
+	SCR_DMDrawBest(&canvas, layout);
 	SCR_QMFill(&canvas, 20, 44, (int)(280 * SCR_QMFade((time - 1250) / 1100.0f)), 1, PP_UI_BRASS);
 
 	for (int i = 0; i < DM_AWARD_COUNT; i++)
@@ -4510,6 +4583,8 @@ SCR_DrawQuartermaster(char *layout, const frame_t *frame, const cl_qm_purchase_t
 	Draw_SetUIOpacity(1.0f);
 }
 
+#include "cl_matchhud.inc"
+
 static const char *
 SCR_GameBirdStatIcon(const player_state_t *ps, int stat, const char *fallback)
 {
@@ -4639,6 +4714,8 @@ SCR_DrawGameBirdStats(void)
 static void
 SCR_DrawStats(void)
 {
+	qboolean panels = false;
+
 	if (cls.state == ca_active && cl.refresh_prepped)
 	{
 		float scale = SCR_GetHUDScale();
@@ -4648,22 +4725,38 @@ SCR_DrawStats(void)
 		int badge_y = inset;
 		if (ps->stats[STAT_LAYOUTS] & LAYOUT_TEAM_DEATHMATCH)
 		{
-			badge_y += Q_max(18, (int)(18 * scale));
+			badge_y += SCR_MatchPanelsWork(ps) ? 0 : Q_max(18, (int)(18 * scale));
 		}
 		if (scr_gamebird_hud && scr_gamebird_hud->value)
 		{
 			badge_y = Q_max(badge_y, 4 + (int)(72 * badges));
 		}
 		SCR_DrawLoadoutHUD(ps, -1, inset, badge_y, badges);
-		SCR_DrawTeamScores(&cl.frame.playerstate, 0, (int)(6 * scale), viddef.width, scale);
-		SCR_DrawObjective(ps, 0, (int)(6 * scale) +
-			((ps->stats[STAT_LAYOUTS] & LAYOUT_TEAM_DEATHMATCH) ? Q_max(16, (int)(16 * scale)) : 0),
-			viddef.width, badges);
+		panels = SCR_DrawMatchHUD(ps, scale);
+		if (!panels)
+		{
+			SCR_DrawTeamScores(&cl.frame.playerstate, 0, (int)(6 * scale), viddef.width, scale);
+			SCR_DrawObjective(ps, 0, (int)(6 * scale) +
+				((ps->stats[STAT_LAYOUTS] & LAYOUT_TEAM_DEATHMATCH) ? Q_max(16, (int)(16 * scale)) : 0),
+				viddef.width, badges);
+			const char *arrival = M_ArrivalLine();
+			if (arrival)
+			{
+				int strip = Q_max(6, (int)(8 * badges)) * 3 / 2 + Q_max(2, (int)(2 * badges));
+
+				SCR_DrawStrip(arrival, 0, (int)(6 * scale) + (ps->stats[STAT_MATCH_MODE] ? strip : 0) +
+					((ps->stats[STAT_LAYOUTS] & LAYOUT_TEAM_DEATHMATCH) ? Q_max(16, (int)(16 * scale)) : 0),
+					viddef.width, badges);
+			}
+		}
 		if (ps->stats[STAT_LAYOUTS] & LAYOUT_RESPAWN_SHOP)
 		{
 			/* Make room for the spawn controls in place of the health and ammo bar. */
-			SCR_DrawSpruesHUD(ps, viddef.width - inset, inset, badges,
-				scr_gamebird_hud && scr_gamebird_hud->value);
+			if (!panels)
+			{
+				SCR_DrawSpruesHUD(ps, viddef.width - inset, inset, badges,
+					scr_gamebird_hud && scr_gamebird_hud->value);
+			}
 			return;
 		}
 		SCR_DrawRescueHUD(&cl.frame.playerstate, -1, 0, 0, viddef.width, viddef.height,
@@ -4676,7 +4769,14 @@ SCR_DrawStats(void)
 		SCR_DrawGameBirdStats();
 		return;
 	}
+	corner_bar_drawn = panels;
 	SCR_ExecuteLayoutString(cl.configstrings[CS_STATUSBAR]);
+	corner_bar_drawn = false;
+	if (panels)
+	{
+		SCR_DrawCornerBar(&cl.frame.playerstate, SCR_GetHUDScale());
+		return;
+	}
 
 	/* Saved levels can restore a status bar from before the grenade HUD. */
 	if (cls.state == ca_active && cl.refresh_prepped)
@@ -4698,7 +4798,11 @@ SCR_DrawLayout(void)
 		return;
 	}
 
-	SCR_ExecuteLayoutString(cl.layout);
+	if (!SCR_DrawMatchLayout(cl.layout, &cl.frame.playerstate, cl.playernum, NULL,
+		0, 0, viddef.width, viddef.height))
+	{
+		SCR_ExecuteLayoutString(cl.layout);
+	}
 }
 
 /* The slime sticks to the outside of this viewport. Loose drops carry on
@@ -5263,6 +5367,11 @@ void
 SCR_DrawRespawnHint(const player_state_t *ps, qboolean gamepad, int x, int y, int w, int h)
 {
 	int layouts = ps->stats[STAT_LAYOUTS];
+	if (match_panel_drawn)
+	{
+		match_panel_drawn = false;
+		return;
+	}
 	qboolean live = (layouts & 1) && (layouts & LAYOUT_LOCAL_SHOP) && PP_MatchShopAvailable(ps->stats);
 	if ((!live && !(layouts & LAYOUT_RESPAWN_SHOP)) || (layouts & LAYOUT_QUARTERMASTER))
 	{
@@ -6068,7 +6177,8 @@ SCR_UpdateScreen(void)
 				SCR_DrawCinematic();
 			}
 		}
-		else if (cls.state == ca_disconnected && cls.key_dest == key_menu)
+		else if (cls.key_dest == key_menu &&
+			(cls.state == ca_disconnected || cls.state == ca_connecting || M_IsJoining()))
 		{
 			R_EndWorldRenderpass();
 			M_Draw();

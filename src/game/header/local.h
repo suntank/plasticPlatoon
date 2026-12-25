@@ -995,6 +995,10 @@ void G_SetSpectatorStats(edict_t *ent);
 void G_CheckChaseStats(edict_t *ent);
 void ValidateSelectedItem(edict_t *ent);
 void DeathmatchScoreboardMessage(edict_t *client, edict_t *killer);
+qboolean DM_AppendLayout(char *layout, size_t size, const char *text);
+void DM_CopyAwardName(char *dest, size_t size, const char *name);
+void DM_SetDeathWords(const edict_t *self, const edict_t *killer, const char *deed, const char *how);
+void DM_AppendTable(char *layout, size_t size, const edict_t *viewer, int rows);
 void HelpComputerMessage(edict_t *client);
 void InventoryMessage(edict_t *client);
 
@@ -1012,6 +1016,13 @@ void Progress_Frame(void);
 void Progress_Stats(edict_t *ent);
 void Progress_NewRound(void);
 void Progress_Shutdown(void);
+void Progress_Frag(const edict_t *player);
+void Progress_MatchEnd(void);
+qboolean Progress_BestLines(const edict_t *viewer, char first[32], char second[32]);
+#define QM_THINGS 192 /* everything the shop can sell, in groups of 32 from 32 on */
+int QM_OwnedLevel(const gclient_t *client, int thing);
+void QM_ProgressWords(const gclient_t *client, const int recent[2], char *owned, size_t owned_size,
+	char *next, size_t next_size, int *cost);
 qboolean Progress_BagsEnabled(void);
 qboolean Progress_BagPlayer(const edict_t *player);
 unsigned Progress_BagStyle(const edict_t *player);
@@ -1209,6 +1220,7 @@ void Z_ClearProjectiles(edict_t *owner);
 void DM_ZombieSpawn(edict_t *player);
 void DM_ModeFrame(void);
 void DM_ModeStats(edict_t *ent);
+void DM_PublishGoal(qboolean new_map);
 void DM_ModeLeave(edict_t *ent);
 void DM_ModeDeath(edict_t *ent, edict_t *attacker);
 qboolean DM_WaitForRound(edict_t *ent);

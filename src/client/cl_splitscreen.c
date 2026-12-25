@@ -2879,6 +2879,11 @@ SS_BuildSlotUserinfo(ss_local_player_t *slot)
 	/* Split-screen views match events by server frame number, so every slot
 	   stays on the 10 Hz stream whatever rate the server runs at. */
 	Info_RemoveKey(slot->userinfo, "cl_updaterate");
+	if (slot != &ss_state.slots[0])
+	{
+		/* The first screen and its progress belong to the first player. */
+		Info_RemoveKey(slot->userinfo, "pp_play");
+	}
 	/* Always override the primary player's preference, even for Auto. */
 	char voice[2] = { '0' + slot->profile.voice, 0 };
 	Info_SetValueForKey(slot->userinfo, "pp_voice", voice);
@@ -3869,8 +3874,15 @@ SS_DrawViewportHUD(int slot_index)
 
 	if (ps->stats[STAT_FRAGS] || Cvar_VariableValue("deathmatch"))
 	{
-		SS_DrawViewportStringAtBottom(viewport,
-			va("%d %s", ps->stats[STAT_FRAGS], PP_ScoreUnit(ps->stats[STAT_MATCH_MODE], ps->stats[STAT_FRAGS])), 1, false, scale);
+		char line[80];
+
+		if (!SCR_MatchScoreLine(ps, line, sizeof(line)))
+		{
+			Com_sprintf(line, sizeof(line), "%d %s", ps->stats[STAT_FRAGS],
+				PP_ScoreUnit(ps->stats[STAT_MATCH_MODE], ps->stats[STAT_FRAGS]));
+		}
+		SS_DrawViewportStringAtBottom(viewport, line, 1, false,
+			fminf(scale, (viewport->w - 16 * scale) / (8.0f * strlen(line))));
 	}
 	SCR_DrawObjective(ps, viewport->x, viewport->y + 4, viewport->w, scale);
 	SCR_DrawTeamScores(ps, viewport->x, viewport->y + viewport->h - Q_max(26, (int)(40 * scale)),
@@ -5169,6 +5181,12 @@ SS_HandleGameplayKey(int key, qboolean down)
 	}
 
 	binding = SS_SlotBinding(slot, key);
+	if (binding && !strcmp(binding, "+scores"))
+	{
+		/* Outside a match this key is the inventory, on a pad the scores. */
+		binding = device_index >= 2 || (cl.frame.playerstate.stats[STAT_LAYOUTS] & LAYOUT_DEATHMATCH) ?
+			"score" : "inven";
+	}
 	if (binding && (!strcmp(binding, "score") || !strcmp(binding, "cmd score")))
 	{
 		slot->scoreboard_down = down;

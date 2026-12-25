@@ -45,6 +45,80 @@ SVC_Ack(void)
 	Com_Printf("Ping acknowledge from %s\n", NET_AdrToString(net_from));
 }
 
+/* Values end at a backslash or a quote and lines at a newline. */
+static void
+SV_InfoValue(char *out, size_t size, const char *in)
+{
+	size_t count = 0;
+
+	for (; *in && count + 1 < size; ++in)
+	{
+		if (*in >= ' ' && *in <= '~' && *in != '\\' && *in != '"')
+		{
+			out[count++] = *in;
+		}
+	}
+	out[count] = '\0';
+}
+
+/*
+ * Who is on, for clients that ask for it. One info string, then one name of
+ * a person per line. Unknown keys are ignored, so more can follow.
+ */
+static void
+SV_InfoPeople(char *out, size_t size)
+{
+	static unsigned int id;
+	const char *password = Cvar_VariableString("password");
+	char map[MAX_QPATH], name[MAX_QPATH], best[96] = "";
+	int keep = 0, frags = 0, seconds = 0, start = 0;
+	int people = 0, bots = 0, places = 0, named = 0;
+
+	/* One server answers on several addresses. The ID tells it apart. */
+	while (!id && Sys_RandomBytes(&id, sizeof(id)))
+	{
+	}
+	for (int i = 0; i < maxclients->value; i++)
+	{
+		const client_t *cl = &svs.clients[i];
+
+		if (cl->state == cs_free)
+		{
+			places++;
+		}
+		else if (cl->state >= cs_connected)
+		{
+			cl->bot ? bots++ : people++;
+		}
+	}
+	/* The game keeps "<days> <frags> <seconds> <name>" there. */
+	const char *record = Cvar_VariableString("sv_dm_best");
+	if (sscanf(record, "%d %d %d %n", &keep, &frags, &seconds, &start) == 3 && frags > 0 && start)
+	{
+		SV_InfoValue(name, 16, record + start);
+		Com_sprintf(best, sizeof(best), "\\best\\%d\\time\\%d\\by\\%s", frags, seconds, name);
+	}
+	SV_InfoValue(map, sizeof(map), sv.configstrings[CS_NAME][0] ? sv.configstrings[CS_NAME] : sv.name);
+	Com_sprintf(out, size, "\\pp\\1\\sid\\%08x\\people\\%d\\bots\\%d\\free\\%d\\pw\\%d\\keep\\%d\\map\\%s%s\n",
+		id, people, bots, places, *password && strcmp(password, "none") ? 1 : 0, keep, map, best);
+	for (int i = 0; i < maxclients->value && named < 8; i++)
+	{
+		const client_t *cl = &svs.clients[i];
+
+		if (cl->state < cs_connected || cl->bot)
+		{
+			continue;
+		}
+		SV_InfoValue(name, 16, cl->name);
+		if (name[0])
+		{
+			Q_strlcat(out, name, size);
+			Q_strlcat(out, "\n", size);
+			named++;
+		}
+	}
+}
+
 /*
  * Responds with short info for broadcast scans
  * The second parameter should be the current protocol version number.
@@ -52,7 +126,7 @@ SVC_Ack(void)
 static void
 SVC_Info(void)
 {
-	char string[64];
+	char string[64], people[512] = "";
 	int i, count;
 	int version;
 
@@ -83,9 +157,16 @@ SVC_Info(void)
 		Com_sprintf(string, sizeof(string), "%16s %8s %2i/%2i\n",
 				hostname->string, sv.name, count,
 				(int)maxclients->value);
+		if (!strcmp(Cmd_Argv(2), "pp1"))
+		{
+			SV_InfoPeople(people, sizeof(people));
+		}
 	}
 
-	Netchan_OutOfBandPrint(NS_SERVER, net_from, "info\n%s", string);
+	/* The first line stays as it always was, including the length it is cut
+	 * to. Only a cut line lacks its newline. */
+	Netchan_OutOfBandPrint(NS_SERVER, net_from, "info\n%s%s%s", string,
+		people[0] && !strchr(string, '\n') ? "\n" : "", people);
 }
 
 /*

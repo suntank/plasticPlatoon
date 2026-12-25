@@ -41,7 +41,34 @@ typedef struct
 	qboolean warned;
 	int totals[DM_METRIC_COUNT];
 	int accounted[DM_METRIC_COUNT];
+	int best_frags, best_seconds; /* own best round, zero before the first */
+	int last_frag;                /* level.framenum of this round's newest frag */
+	qboolean improved;            /* own best beaten in this round */
+	int recent[2];                /* newest purchases, see QM_ProgressWords */
+	byte levels[QM_THINGS];
+	char told[512];
 } profile_t;
+
+/* The best round of the group: most frags by one person, the faster one if
+ * equal. A frag limit therefore never makes it unbeatable. */
+typedef struct
+{
+	int frags, seconds;
+	char name[16], id[33];
+	long long date;
+} best_round_t;
+
+#define BEST_MIN_FRAGS 3
+#define BEST_MAX_FRAGS 99999
+#define BEST_MAX_SECONDS 359999 /* 99:59:59 */
+
+static struct
+{
+	best_round_t best, before; /* now, and before the awards */
+	qboolean usable;           /* the file was readable */
+	qboolean beaten;           /* at these awards */
+	qboolean pending, warned;  /* not in the file yet */
+} records;
 
 static profile_t profiles[MAX_CLIENTS];
 static char directory[MAX_OSPATH + 64];
@@ -94,6 +121,14 @@ Number(json_value_t *obj, const char *key, int max, int *value)
 		return false;
 	*value = (int)n;
 	return true;
+}
+
+/* Fields that older profiles lack. */
+static int
+OptionalNumber(json_value_t *obj, const char *key, int max)
+{
+	int value;
+	return Number(obj, key, max, &value) ? value : 0;
 }
 
 static qboolean
@@ -187,6 +222,10 @@ ReadProfile(profile_t *p, gclient_t *cl)
 	json_value_t *obj = JSON_Parse(text, NULL, 0);
 	if (!obj)
 		return false;
+	int best_frags = OptionalNumber(obj, "best_round_frags", BEST_MAX_FRAGS);
+	int best_seconds = OptionalNumber(obj, "best_round_seconds", BEST_MAX_SECONDS);
+	int recent[2] = {OptionalNumber(obj, "newest_purchase", QM_THINGS - 1),
+		OptionalNumber(obj, "older_purchase", QM_THINGS - 1)};
 
 	quartermaster_progress_t wallet = {0};
 	dm_loadout_t kit = {0};
@@ -229,6 +268,9 @@ ReadProfile(profile_t *p, gclient_t *cl)
 	kit.preferred_ultimate = ultimate;
 	cl->loadout = kit;
 	memcpy(p->totals, totals, sizeof(totals));
+	p->best_frags = best_frags;
+	p->best_seconds = best_seconds;
+	memcpy(p->recent, recent, sizeof(recent));
 	return true;
 }
 
@@ -336,6 +378,10 @@ WriteProfile(profile_t *p, const gclient_t *cl)
 		fprintf(file, ",\n  \"%s\": %d", pp_upgrades[i].key, wallet->tier[i]);
 	for (int i = 0; i < DM_METRIC_COUNT; i++)
 		fprintf(file, ",\n  \"%s\": %d", metrics[i], p->totals[i]);
+	if (p->best_frags)
+		fprintf(file, ",\n  \"best_round_frags\": %d,\n  \"best_round_seconds\": %d", p->best_frags, p->best_seconds);
+	if (p->recent[0])
+		fprintf(file, ",\n  \"newest_purchase\": %d,\n  \"older_purchase\": %d", p->recent[0], p->recent[1]);
 	collection_t *c = &p->collection;
 	int prestige = EarnedPrestige(c, cl);
 	qboolean has_collection = c->pellets > 0;
@@ -356,6 +402,304 @@ WriteProfile(profile_t *p, const gclient_t *cl)
 	if (!PP_CommitFile(file, tmp, path)) return false;
 	c->prestige = prestige;
 	return true;
+}
+
+/*
+ * BEST ROUND
+ */
+
+/* The name goes into a cvar, a stuffed command and a layout. */
+static void
+CopyBestName(char *out, size_t size, const char *in)
+{
+	size_t count = 0;
+	for (; *in && count + 1 < size; ++in)
+		if (*in > ' ' ? *in <= '~' && !strchr("\\\";$%", *in) : *in == ' ' && count)
+			out[count++] = *in;
+	out[count] = 0;
+	if (!count)
+		Q_strlcpy(out, "Someone", size);
+}
+
+static qboolean
+BetterRound(int frags, int seconds, int than_frags, int than_seconds)
+{
+	return frags > than_frags || (frags == than_frags && seconds < than_seconds);
+}
+
+static qboolean
+ReadBest(best_round_t *best)
+{
+	char path[MAX_OSPATH + 128], text[1024];
+	memset(best, 0, sizeof(*best));
+	snprintf(path, sizeof(path), "%s/records.json", directory);
+	FILE *file = fopen(path, "rb");
+	if (!file)
+		return errno == ENOENT;
+	size_t size = fread(text, 1, sizeof(text), file);
+	int failed = ferror(file);
+	fclose(file);
+	if (failed || size == sizeof(text) || memchr(text, 0, size))
+		return false;
+	text[size] = 0;
+	json_value_t *obj = JSON_Parse(text, NULL, 0);
+	if (!obj)
+		return false;
+	best_round_t found = {0};
+	const char *name = JSON_GetString(JSON_GetMember(obj, "name"), "");
+	const char *id = JSON_GetString(JSON_GetMember(obj, "profile"), "");
+	double date = JSON_GetNumber(JSON_GetMember(obj, "date"), -1);
+	qboolean valid = JSON_GetNumber(JSON_GetMember(obj, "version"), 0) == 1 &&
+		Number(obj, "frags", BEST_MAX_FRAGS, &found.frags) && found.frags > 0 &&
+		Number(obj, "seconds", BEST_MAX_SECONDS, &found.seconds) && *name &&
+		date >= 0 && date < 1e11;
+	if (valid)
+	{
+		CopyBestName(found.name, sizeof(found.name), name);
+		if (ValidId(id))
+			Q_strlcpy(found.id, id, sizeof(found.id));
+		found.date = (long long)date;
+		*best = found;
+	}
+	JSON_Free(obj);
+	return valid;
+}
+
+static qboolean
+WriteBest(const best_round_t *best)
+{
+	char path[MAX_OSPATH + 128], tmp[MAX_OSPATH + 144];
+	snprintf(path, sizeof(path), "%s/records.json", directory);
+	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+	FILE *file = fopen(tmp, "wb");
+	if (!file)
+		return false;
+	fprintf(file, "{\n  \"version\": 1,\n  \"frags\": %d,\n  \"seconds\": %d,\n  \"name\": \"%s\","
+		"\n  \"profile\": \"%s\",\n  \"date\": %lld\n}\n",
+		best->frags, best->seconds, best->name, best->id, best->date);
+	return PP_CommitFile(file, tmp, path);
+}
+
+/* The engine tells it to those who look for a game. */
+static void
+PublishBest(void)
+{
+	char text[64] = "";
+	if (!gi.cvar_forceset)
+		return;
+	if (directory[0])
+		Com_sprintf(text, sizeof(text), "%d %d %d %s", pp_rules.retention_days,
+			records.best.frags, records.best.seconds, records.best.name);
+	gi.cvar_forceset("sv_dm_best", text);
+}
+
+static void
+LoadBest(void)
+{
+	best_round_t best;
+	if (records.pending)
+		return; /* ours is newer */
+	records.usable = ReadBest(&best);
+	if (records.usable)
+		records.best = best;
+	else
+	{
+		memset(&records.best, 0, sizeof(records.best));
+		gi.dprintf("Progression: records.json is unreadable and stays as it is. No best round this session.\n");
+	}
+	PublishBest();
+}
+
+/* Two servers may share a group: compare with the file, not with memory. */
+static void
+SaveBest(void)
+{
+	best_round_t best;
+	FILE *lock = LockProfile("records");
+	records.pending = true;
+	if (!lock)
+		return;
+	if (!ReadBest(&best))
+	{
+		records.usable = records.pending = false;
+		memset(&records.best, 0, sizeof(records.best));
+		gi.dprintf("Progression: records.json became unreadable. No best round this session.\n");
+	}
+	else if (!BetterRound(records.best.frags, records.best.seconds, best.frags, best.seconds))
+	{
+		records.best = best;
+		records.pending = false;
+	}
+	else if (WriteBest(&records.best))
+		records.pending = records.warned = false;
+	else if (!records.warned)
+	{
+		records.warned = true;
+		gi.dprintf("Progression: could not save the best round. Check %s\n", directory);
+	}
+	fclose(lock);
+	PublishBest();
+}
+
+void
+Progress_Frag(const edict_t *player)
+{
+	int slot = player - g_edicts - 1;
+	if (slot >= 0 && slot < game.maxclients)
+		profiles[slot].last_frag = level.framenum;
+}
+
+/* Returns true if this round is the best one of the group now. */
+static qboolean
+FinishRound(int slot)
+{
+	profile_t *p = &profiles[slot];
+	const gclient_t *cl = game.clients + slot;
+	int frags = Q_min(cl->deathmatch_round.stats[DM_FRAGS], BEST_MAX_FRAGS);
+	if (!p->lock || !p->last_frag || frags < BEST_MIN_FRAGS ||
+		dm_match_mode == MATCH_SURVIVAL || dm_match_mode == MATCH_ZOMBIES)
+		return false;
+	int seconds = Q_clamp((p->last_frag - cl->resp.enterframe) / 10, 1, BEST_MAX_SECONDS);
+	if (BetterRound(frags, seconds, p->best_frags, p->best_seconds))
+	{
+		p->best_frags = frags;
+		p->best_seconds = seconds;
+		p->improved = true;
+	}
+	if (!records.usable || !BetterRound(frags, seconds, records.best.frags, records.best.seconds))
+		return false;
+	records.best.frags = frags;
+	records.best.seconds = seconds;
+	records.best.date = time(NULL);
+	CopyBestName(records.best.name, sizeof(records.best.name), cl->pers.netname);
+	Q_strlcpy(records.best.id, p->id, sizeof(records.best.id));
+	return true;
+}
+
+void
+Progress_MatchEnd(void)
+{
+	qboolean beaten = false;
+	if (!directory[0])
+		return;
+	if (records.usable)
+		LoadBest();
+	records.before = records.best;
+	for (int i = 0; i < game.maxclients; ++i)
+		if (FinishRound(i))
+			beaten = true;
+	if (beaten)
+	{
+		best_round_t ours = records.best;
+		SaveBest();
+		beaten = records.best.frags == ours.frags && records.best.seconds == ours.seconds &&
+			!strcmp(records.best.id, ours.id);
+	}
+	records.beaten = beaten;
+}
+
+static void
+RoundTime(int seconds, char out[16])
+{
+	if (seconds >= 3600)
+		Com_sprintf(out, 16, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
+	else
+		Com_sprintf(out, 16, "%d:%02d", seconds / 60, seconds % 60);
+}
+
+/* Two short lines for the corner of the awards. The second one shrinks to
+ * what fits there next to a long name. */
+#define BEST_LINE 22
+qboolean
+Progress_BestLines(const edict_t *viewer, char first[32], char second[32])
+{
+	const best_round_t *best = &records.best, *before = &records.before;
+	const profile_t *p = &profiles[viewer - g_edicts - 1];
+	char date[16] = "", text[96] = "", shorter[96] = "";
+	if (!directory[0] || dm_match_mode == MATCH_SURVIVAL || dm_match_mode == MATCH_ZOMBIES)
+		return false;
+	if (records.beaten && !before->frags)
+	{
+		Com_sprintf(first, 32, "BEST SO FAR: %d", best->frags);
+		Com_sprintf(text, sizeof(text), "%s. WHO BEATS IT?", best->name);
+		Com_sprintf(shorter, sizeof(shorter), "BY %s", best->name);
+	}
+	else if (records.beaten)
+	{
+		Com_sprintf(first, 32, "NEW BEST: %d KILLS", best->frags);
+		if (best->frags == before->frags)
+		{
+			char now[16], was[16];
+			RoundTime(best->seconds, now);
+			RoundTime(before->seconds, was);
+			Com_sprintf(text, sizeof(text), "IN %s, WAS %s", now, was);
+		}
+		else if (best->id[0] && !strcmp(best->id, before->id))
+			Com_sprintf(text, sizeof(text), "%s, WAS %d", best->name, before->frags);
+		else
+			Com_sprintf(text, sizeof(text), "%s BEAT %s (%d)", best->name, before->name, before->frags);
+		Com_sprintf(shorter, sizeof(shorter), "BY %s", best->name);
+	}
+	else if (p->improved)
+	{
+		Com_sprintf(first, 32, "YOUR BEST: %d", p->best_frags);
+		if (best->frags)
+		{
+			Com_sprintf(text, sizeof(text), "TO BEAT: %d, %s", best->frags, best->name);
+			Com_sprintf(shorter, sizeof(shorter), "TO BEAT: %d", best->frags);
+		}
+	}
+	else if (best->frags)
+	{
+		time_t when = (time_t)best->date;
+		const struct tm *day = localtime(&when);
+		if (day)
+			strftime(date, sizeof(date), "%b %d", day);
+		Com_sprintf(first, 32, "TO BEAT: %d KILLS", best->frags);
+		Com_sprintf(text, sizeof(text), "%s, %s", best->name, date);
+		Q_strlcpy(shorter, best->name, sizeof(shorter));
+	}
+	else
+		return false;
+	Q_strlcpy(second, strlen(text) <= BEST_LINE ? text : shorter, 32);
+	return true;
+}
+
+/* What a returning player sees before and after the first spawn. */
+static void
+Tell(int slot)
+{
+	profile_t *p = &profiles[slot];
+	edict_t *ent = g_edicts + slot + 1;
+	gclient_t *cl = game.clients + slot;
+	char owned[128], next[48], text[sizeof(p->told)];
+	int cost;
+	if (!p->lock)
+		return;
+	/* Remember the order of purchases, whichever page they came from. */
+	for (int i = 0; i < QM_THINGS; ++i)
+	{
+		int now = QM_OwnedLevel(cl, i);
+		if (now > p->levels[i] && p->told[0] && p->recent[0] != i)
+		{
+			p->recent[1] = p->recent[0];
+			p->recent[0] = i;
+		}
+		p->levels[i] = now;
+	}
+	QM_ProgressWords(cl, p->recent, owned, sizeof(owned), next, sizeof(next), &cost);
+	Com_sprintf(text, sizeof(text), "pp_progress \"%s\" %d \"%s\" %d %d %d %d %d \"%s\"\n", owned,
+		cl->quartermaster.progress.sprues, next, cost, p->best_frags, p->best_seconds,
+		records.best.frags, records.best.seconds, records.best.name);
+	if (!strcmp(text, p->told))
+		return;
+	Q_strlcpy(p->told, text, sizeof(p->told));
+	/* Old clients would print it as an unknown command. */
+	if (strcmp(Info_ValueForKey(cl->pers.userinfo, "pp_play"), "1"))
+		return;
+	gi.WriteByte(svc_stufftext);
+	gi.WriteString(text);
+	gi.unicast(ent, true);
 }
 
 static void
@@ -429,6 +773,7 @@ Progress_Begin(edict_t *ent)
 	gi.cprintf(ent, PRINT_HIGH, "Progress group %s. %d Sprues. Type mystats for totals.\n",
 		pp_rules.group, ent->client->quartermaster.progress.sprues);
 	Save(slot);
+	Tell(slot);
 }
 
 void
@@ -474,6 +819,9 @@ Progress_Disconnect(edict_t *ent)
 		int i = PurchaseIndex(p, true);
 		if (i >= 0) purchases[i].bought = bought;
 	}
+	/* Being called to dinner does not cost the round. */
+	if (FinishRound(slot))
+		SaveBest();
 	Close(slot);
 }
 
@@ -506,16 +854,29 @@ Progress_NewRound(void)
 		p->lock = NULL;
 		memset(p->accounted, 0, sizeof(p->accounted));
 	}
+	for (int i = 0; i < MAX_CLIENTS; i++)
+	{
+		profiles[i].last_frag = 0;
+		profiles[i].improved = false;
+	}
+	records.beaten = false;
+	if (records.usable)
+		LoadBest(); /* another server may share the group */
 	ExpireInactive();
 }
 
 void
 Progress_Frame(void)
 {
+	if (!directory[0])
+		return;
 	/* Stagger checkpoints across ten seconds of simulation. */
-	if (directory[0])
-		for (int i = level.framenum % 100; i < game.maxclients; i += 100)
-			Save(i);
+	for (int i = level.framenum % 100; i < game.maxclients; i += 100)
+		Save(i);
+	for (int i = level.framenum % 20; i < game.maxclients; i += 20)
+		Tell(i);
+	if (records.pending && level.framenum % 10 == 0)
+		SaveBest();
 }
 
 void
@@ -524,6 +885,9 @@ Progress_Shutdown(void)
 	bags_enabled = false;
 	for (int i = 0; i < MAX_CLIENTS; i++)
 		Close(i);
+	if (records.pending)
+		SaveBest();
+	memset(&records, 0, sizeof(records));
 	directory[0] = 0;
 	next_cleanup = 0;
 	purchase_count = 0;
@@ -541,8 +905,10 @@ Progress_Init(void)
 	directory[0] = 0;
 	PP_RulesDefault(&pp_rules);
 	gi.cvar("sv_dm_profiles", "0", CVAR_NOSET);
+	gi.cvar("sv_dm_best", "", CVAR_NOSET);
 	if (gi.cvar_forceset)
 		gi.cvar_forceset("sv_dm_profiles", "0");
+	PublishBest();
 	if (!deathmatch->value)
 		return;
 	if (!PP_RulesLoad(&pp_rules, dir, name, error))
@@ -572,6 +938,7 @@ Progress_Init(void)
 	}
 	gi.cvar_forceset("sv_dm_profiles", "1");
 	bags_enabled = gi.cvar("sv_blind_bags", "1", CVAR_LATCH)->value != 0;
+	LoadBest();
 	ExpireInactive();
 	gi.dprintf("Progression group: %s (retention %d days, 0 = forever)\n", directory, pp_rules.retention_days);
 }

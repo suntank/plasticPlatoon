@@ -725,7 +725,6 @@ void CL_Init (void);
 void CL_FixUpGender(void);
 void CL_Disconnect (void);
 void CL_Disconnect_f (void);
-void CL_PingServers_f (void);
 void CL_Snd_Restart_f (void);
 void CL_RequestNextDownload (void);
 void CL_ResetPrecacheCheck (void);
@@ -761,6 +760,8 @@ void CL_LadderAimInput(pp_ladder_aim_input_t *in, unsigned short pm_flags, int p
 	const pmove_state_t *frame, float seconds, float fov_x, float fov_y, qboolean ads);
 void CL_RefreshCmd(void);
 void CL_SendCmd (void);
+qboolean CL_ScoresHeld(void);
+qboolean CL_ScoresReleased(void);
 void CL_RefreshMove(void);
 
 void CL_ClearState (void);
@@ -902,6 +903,19 @@ void M_Keydown (int key);
 void M_CommandKeyboard(qboolean gamepad);
 void M_Draw (void);
 void M_Menu_Main_f (void);
+void M_Frame (void);
+qboolean M_IsJoining (void);
+void M_AskForGames (void);
+void M_ConnectionLost (void);
+qboolean M_JoinAnswer (const char *text);
+qboolean CL_KnowsPlayerId (netadr_t adr);
+qboolean CL_ReadProgress (netadr_t adr, char *text, int size);
+void CL_WriteProgress (netadr_t adr, const char *text);
+void M_SaveProgress (void);
+const char *M_ArrivalLine (void);
+qboolean M_PlayerNameChosen (void);
+void M_NameForServer (void);
+void CL_WriteConfiguration (void);
 void M_ForceMenuOff (void);
 void M_AddToServerList (netadr_t adr, char *info);
 
