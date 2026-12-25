@@ -70,6 +70,7 @@ jobs:
         sh tests/splitscreen/run_state_tests.sh
         TEST_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" sh tests/splitscreen/run_sound_delivery_tests.sh
         sh tests/sound/run_tests.sh
+        TEST_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" sh tests/pack_files/run_tests.sh
         sh tests/jump_sound/run_tests.sh
         sh tests/screen_image/run_gamebird_hud_tests.sh
         sh tests/hud/run_tests.sh
