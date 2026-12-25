@@ -243,6 +243,20 @@ P_DamageFeedback(edict_t *player)
 	client->damage_knockback = 0;
 }
 
+/* In a match the eyes stay where a standing player has them, or as high as
+ * the ceiling lets them. On the floor other bodies fill the screen. */
+static float
+DeathViewHeight(edict_t *ent)
+{
+	vec3_t mins = {-4, -4, -4}, maxs = {4, 4, 4}, end;
+	trace_t up;
+
+	VectorCopy(ent->s.origin, end);
+	end[2] += 22;
+	up = gi.trace(ent->s.origin, mins, maxs, end, ent, MASK_SOLID);
+	return up.startsolid ? ent->viewheight : up.endpos[2] - ent->s.origin[2];
+}
+
 /*
  * fall from 128: 400 = 160000
  * fall from 256: 580 = 336400
@@ -269,9 +283,7 @@ SV_CalcViewOffset(edict_t *ent)
 	{
 		VectorClear(angles);
 
-		ent->client->ps.viewangles[ROLL] = 40;
-		ent->client->ps.viewangles[PITCH] = -15;
-		ent->client->ps.viewangles[YAW] = ent->client->killer_yaw;
+		P_DeathAngles(ent, ent->client->ps.viewangles);
 	}
 	else
 	{
@@ -336,7 +348,7 @@ SV_CalcViewOffset(edict_t *ent)
 	VectorClear(v);
 
 	/* add view height */
-	v[2] += ent->viewheight;
+	v[2] += ent->deadflag && deathmatch->value ? DeathViewHeight(ent) : ent->viewheight;
 
 	/* add fall height */
 	ratio = (ent->client->fall_time - level.time) / FALL_TIME;
