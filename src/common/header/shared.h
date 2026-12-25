@@ -1494,6 +1494,7 @@ QM_UltimateForRow(int row)
 }
 
 #define DM_MAX_PERKS 2
+#undef CP_NONE /* wingdi.h has one too, also 0 */
 /* Campaign rank IDs persist on disk. Keep the order independent of shop rows. */
 enum {
 	CP_NONE, CP_CRACKSHOT, CP_MEDIC, CP_SALVAGE, CP_SCAVENGER,
