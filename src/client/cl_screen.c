@@ -3734,6 +3734,32 @@ SCR_DMReadWinner(char *layout, dm_match_winner_t *winner)
 	return winner->names[0][0] && (count == 1 || winner->names[1][0]);
 }
 
+/* The best round, in the corner beside the title. The server words it. */
+static void
+SCR_DMDrawBest(const quartermaster_canvas_t *canvas, char *layout)
+{
+	char *cursor = strstr(layout, DM_BEST_LAYOUT);
+	char lines[2][24];
+
+	if (!cursor || !strchr(cursor + 1, '\n'))
+	{
+		return;
+	}
+	cursor += sizeof(DM_BEST_LAYOUT) - 1;
+	for (int i = 0; i < ARRLEN(lines); i++)
+	{
+		Q_strlcpy(lines[i], cursor ? COM_Parse(&cursor) : "", sizeof(lines[i]));
+	}
+	if (!lines[0][0])
+	{
+		return;
+	}
+	SCR_QMFill(canvas, 187, 18, 113, 22, PP_UI_ROW);
+	SCR_QMFill(canvas, 187, 18, 1, 22, PP_UI_BRASS);
+	SCR_QMText(canvas, 191, 21, lines[0], 19, 0.7f, true);
+	SCR_QMText(canvas, 191, 31, lines[1], 22, 0.6f, false);
+}
+
 static void
 SCR_DMCenterText(const quartermaster_canvas_t *canvas, int center, int y, const char *text, float size,
 	qboolean accent)
@@ -4095,6 +4121,7 @@ SCR_DrawDeathmatchAwards(char *layout, const frame_t *frame, int left, int top, 
 	SCR_QMFill(&canvas, 10, 11, 300, 218, PP_UI_SURFACE);
 	SCR_QMText(&canvas, 20, 21 + (int)(5 * (1 - title)), has_winner ? "MATCH AWARDS" : "MATCH COMPLETE",
 		14, 1.7f, false);
+	SCR_DMDrawBest(&canvas, layout);
 	SCR_QMFill(&canvas, 20, 44, (int)(280 * SCR_QMFade((time - 1250) / 1100.0f)), 1, PP_UI_BRASS);
 
 	for (int i = 0; i < DM_AWARD_COUNT; i++)

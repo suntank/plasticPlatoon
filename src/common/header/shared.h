@@ -1345,6 +1345,7 @@ typedef enum
 #define LAYOUT_COLLECTION 0x8000 /* This player's persistent collection is available */
 #define DM_AWARDS_DURATION 12
 #define DM_AWARD_COUNT 6
+#define DM_BEST_LAYOUT "\n// dmbest "
 #define DM_WINNER_LAYOUT "\n// dmwinner "
 #define QM_WEAPON_VISIBLE_ROWS 7
 /* The themed shop replaces this feedback prefix with the local confirm key. */

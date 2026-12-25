@@ -289,6 +289,10 @@ or free-shop servers their own group to keep economies separate. Use the same
 retention policy on all servers in a group. A shorter policy can expire
 the group's records for everyone.
 
+The best round of a group is in `records.json` beside the profiles: most frags
+by one person in one round, and the faster one of two equal rounds. Delete the
+file while the servers are stopped to start again.
+
 Use `mystats` in the client console to see the wallet, frags, deaths, longest
 streak, ammo, health and Sprues found. Live streaks, active effects, charge
 and scoreboard positions stay in the match. Rejoining the same round retains
