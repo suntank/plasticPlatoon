@@ -30,6 +30,31 @@ static qboolean measuring_bloom;
 static char tank_text[256];
 static int range_badges[3];
 
+static int cells[2048][4], cell_count; /* where each letter stands */
+
+/* No two letters may share a pixel, and none may leave the screen. */
+static void check_letters(void)
+{
+    assert(cell_count && cell_count < ARRLEN(cells));
+    for (int i = 0; i < cell_count; ++i)
+    {
+        const int *a = cells[i];
+        assert(a[0] >= 0 && a[1] >= 0 && a[0] + a[2] <= viddef.width && a[1] + a[2] <= viddef.height);
+        for (int j = 0; j < i; ++j)
+        {
+            const int *b = cells[j];
+            if (a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[2] && b[1] < a[1] + a[2])
+            {
+                fprintf(stderr, "%c touches %c at %d %d in %dx%d\n", b[3], a[3], a[0], a[1], viddef.width, viddef.height);
+                abort();
+            }
+        }
+    }
+}
+
+static qboolean scores_held, scores_released;
+qboolean CL_ScoresHeld(void) { return scores_held; }
+qboolean CL_ScoresReleased(void) { return scores_released; }
 void Draw_SetUIOpacity(float opacity)
 {
     assert(opacity >= 0.f && opacity <= 1.f);
@@ -122,13 +147,22 @@ void Draw_CharScaled(int x, int y, int c, float scale)
         ++text_rows;
         text_y = y;
     }
+    if (cell_count < ARRLEN(cells))
+    {
+        int cell[] = {x, y, (int)(8 * scale), c & 0x7f};
+        memcpy(cells[cell_count++], cell, sizeof(cell));
+    }
     assert(text_length + 1 < sizeof(rendered_text));
     rendered_text[text_length++] = c & 0x7f;
     rendered_text[text_length] = 0;
 }
+static qboolean strings_too; /* checked like single letters */
 void DrawStringScaled(int x, int y, const char *s, float scale)
 {
     Q_strlcpy(meter_label, s, sizeof(meter_label));
+    for (int i = 0; strings_too && s[i]; ++i)
+        if (s[i] != ' ')
+            Draw_CharScaled(x + (int)(i * 8 * scale), y, s[i], scale);
     if (cl.frame.playerstate.pmove.pm_type == PM_VEHICLE ||
         (cl.frame.playerstate.stats[STAT_LAYOUTS] & LAYOUT_HELICOPTER_PILOT))
     {
@@ -155,7 +189,7 @@ static void setup(int width, int height)
     memset(icon_x, -1, sizeof(icon_x));
     draws = fills = fields = digit_count = 0;
     digits[0] = '\0';
-    text_rows = text_length = 0;
+    text_rows = text_length = cell_count = 0;
     rendered_text[0] = 0;
     viddef.width = width; viddef.height = height;
     cls.state = ca_active;
@@ -677,6 +711,276 @@ static void test_round_results(void)
     puts("Round result banners, draws and match award priority passed");
 }
 
+static void match_setup(int width, int height, const char *goal)
+{
+    setup(width, height);
+    compact_hud.value = 0;
+    hud_scale.value = -1;
+    cl.playernum = 3;
+    cl.frame.playerstate.stats[STAT_HEALTH] = 100;
+    cl.frame.playerstate.stats[STAT_LAYOUTS] = LAYOUT_DEATHMATCH | 1;
+    cl.frame.playerstate.stats[STAT_MATCH_MODE] = MATCH_HILL;
+    Q_strlcpy(cl.configstrings[CS_MATCH_GOAL], goal, MAX_QPATH);
+    for (int i = 0; i < MAX_CLIENTS; ++i)
+        Q_strlcpy(cl.clientinfo[i].name, "WWWWWWWWWWWWWWW", sizeof(cl.clientinfo[i].name));
+    Q_strlcpy(cl.clientinfo[3].name, "Mia", sizeof(cl.clientinfo[3].name));
+}
+
+/* Above the flag, through walls, and only for someone on the way there. */
+static void test_hill_marker(void)
+{
+    short *stats = cl.frame.playerstate.stats;
+    refdef_t view = {.width = 1920, .height = 1080, .fov_x = 90, .fov_y = 90, .viewangles = {0, -90, 0}};
+    struct { int stat, value; qboolean drawn; } marker[] = {{STAT_FRAGS, 0, true}, {STAT_OBJECTIVE_B + 1, 1, false},
+        {STAT_HEALTH, 0, false}, {STAT_SPECTATOR, 1, false}, {STAT_LAYOUTS, LAYOUT_DEATHMATCH | 1, false},
+        {STAT_MATCH_MODE, MATCH_DEATHMATCH, false}, {STAT_OBJECTIVE_A + 1, 400, false}};
+
+    match_setup(1920, 1080, "100 0 1");
+    stats[STAT_MATCH_MODE] = MATCH_HILL;
+    stats[STAT_LAYOUTS] = LAYOUT_DEATHMATCH;
+    stats[STAT_OBJECTIVE_A] = 0;
+    stats[STAT_OBJECTIVE_A + 1] = -400;
+    stats[STAT_OBJECTIVE_A + 2] = 200;
+    for (int i = 0; i < ARRLEN(marker); ++i)
+    {
+        short before = stats[marker[i].stat];
+        stats[marker[i].stat] = marker[i].value;
+        fills = 0;
+        SCR_DrawHillMarker(&view, &cl.frame.playerstate, 3);
+        assert(!fills == !marker[i].drawn && ui_opacity == 1);
+        stats[marker[i].stat] = before;
+    }
+    /* A server that says nothing about the match gets no new drawing. */
+    Q_strlcpy(cl.configstrings[CS_MATCH_GOAL], "", MAX_QPATH);
+    fills = 0;
+    SCR_DrawHillMarker(&view, &cl.frame.playerstate, 3);
+    assert(!fills);
+    puts("Flag marker: drawn on the way, gone at the flag, for the dead and for spectators");
+}
+
+static void test_match_table(void)
+{
+    static const int sizes[][2] = {{1920, 1080}, {3840, 2160}, {1366, 768}, {1280, 1024}, {1280, 720},
+        {800, 600}, {640, 480}, {480, 270}, {320, 240}};
+    char layout[1024] = "client 0 32 1 7 20 1 " DM_TABLE_LAYOUT "12";
+    const char *cut[] = {"", "\n// dmtable 2 1 0 7 1 1 0\n", "\n// dmtable 1 1 0 7 1 1 0", "\n// dmtable 13 1\n",
+        "\n// dmtable 0\n", "\n// dmtable 1 1 -4 7 1 1 0\n", "\n// dmtable 1 1 256 7 1 1 0\n", "\n// dmtable x\n"};
+
+    for (int i = 0; i < 12; ++i)
+        Q_strlcat(layout, va(" %d %d %d 9999 9999 %d", i + 1, i, -99999, i < 5 ? 0 : 1 + i % 2), sizeof(layout));
+    Q_strlcat(layout, "\n", sizeof(layout));
+    for (int i = 0; i < ARRLEN(sizes); ++i)
+    {
+        for (int teams = 0; teams < 2; ++teams)
+        {
+            match_setup(sizes[i][0], sizes[i][1], "100 0 1");
+            cl.frame.playerstate.stats[STAT_LAYOUTS] |= LAYOUT_LOCAL_SHOP | (teams ? LAYOUT_TEAM_DEATHMATCH : 0);
+            cl.frame.playerstate.stats[STAT_TEAM_RED_SCORE] = 45;
+            Q_strlcpy(cl.layout, layout, sizeof(cl.layout));
+            check_bounds = true;
+            SCR_DrawLayout();
+            check_letters();
+            assert(strstr(rendered_text, "KingoftheHill") && strstr(rendered_text, "Mia"));
+            if (sizes[i][0] > 480)
+                assert(strstr(rendered_text, "FIRSTTO100") && strstr(rendered_text, "ENTER:SHOP"));
+            /* The hint would say it twice. */
+            int before = text_length;
+            SCR_DrawRespawnHint(&cl.frame.playerstate, false, 0, 0, viddef.width, viddef.height);
+            assert(text_length == before);
+        }
+    }
+    /* Let go: nothing is drawn while the server's answer is on its way. */
+    match_setup(1920, 1080, "100 0 1");
+    scores_released = true;
+    SCR_DrawLayout();
+    assert(!text_length && !fills);
+    scores_released = false;
+    /* A cut or strange comment leaves the older drawing. */
+    for (int i = 0; i < ARRLEN(cut); ++i)
+    {
+        match_setup(1920, 1080, "100 0 1");
+        Q_strlcpy(cl.layout, cut[i], sizeof(cl.layout));
+        assert(!SCR_DrawMatchLayout(cl.layout, &cl.frame.playerstate, 0, NULL, 0, 0, 1920, 1080));
+    }
+    /* So does an older server. */
+    match_setup(1920, 1080, "");
+    assert(!SCR_DrawMatchLayout(layout, &cl.frame.playerstate, 0, NULL, 0, 0, 1920, 1080));
+    check_bounds = false;
+
+    match_goal_t goal;
+    match_setup(1920, 1080, "0 7.5 0");
+    assert(SCR_MatchGoal(&goal) && !goal.limit && goal.minutes == 7.5f && !goal.kill);
+    assert(!strcmp(SCR_MatchGoalWords(&goal), "MOST POINTS"));
+    puts("Score table: letters apart at every size, teams, shop, cut comments and older servers passed");
+}
+
+static void draw_death(int width, int height, const char *comment, int layouts, int sprues)
+{
+    match_setup(width, height, "100 0 1");
+    cl.frame.playerstate.stats[STAT_HEALTH] = -20;
+    cl.frame.playerstate.stats[STAT_LAYOUTS] |= layouts;
+    cl.frame.playerstate.stats[STAT_SPRUES_LOW] = sprues;
+    Com_sprintf(cl.layout, sizeof(cl.layout), "client 0 32 1 7 20 1 \n// dmdeath %s\n// dmtable 1 1 3 7 1 1 0\n", comment);
+    SCR_DrawLayout();
+}
+
+static void test_match_death(void)
+{
+    static const int sizes[][2] = {{1920, 1080}, {3840, 2160}, {1280, 720}, {800, 600}, {640, 480}, {480, 270}, {320, 240}};
+    static const char widest[] = "2 0 \"WWWWWWWWWWWWWWW CAUGHT YOU\" \"WITH THE Double Barrel Shotgun\"";
+
+    keybindings[K_MOUSE1] = "+attack";
+    check_bounds = true;
+    for (int i = 0; i < ARRLEN(sizes); ++i)
+    {
+        draw_death(sizes[i][0], sizes[i][1], widest, LAYOUT_RESPAWN_SHOP, 30000);
+        check_letters();
+        assert(strstr(rendered_text, "WWWWWWWWWWWWWWWCAUGHTYOU") && strstr(rendered_text, "WITHTHEDoubleBarrelShotgun"));
+        assert(strstr(rendered_text, "LEFTCLICK") && strstr(rendered_text, "JUMPBACKIN"));
+        assert(strstr(rendered_text, "ENTER") && strstr(rendered_text, "SPEND30000SPRUES"));
+        assert(!strstr(rendered_text, "SCORE")); /* The table waits for its key. */
+    }
+    check_bounds = false;
+    draw_death(1920, 1080, "-1 3 \"YOU FELL TOO FAR\" \"\"", 0, 75);
+    assert(strstr(rendered_text, "YOUFELLTOOFAR") && strstr(rendered_text, "BACKIN3S") && !strstr(rendered_text, "SPEND") && !strstr(rendered_text, "CLICK"));
+    draw_death(1920, 1080, "-1 -1 \"YOU ARE DOWN\" \"\"", 0, 0);
+    assert(strstr(rendered_text, "OUTUNTILTHENEXTROUND"));
+    draw_death(1920, 1080, "-1 1 \"YOU ARE DOWN\" \"\"", LAYOUT_LOCAL_SHOP | LAYOUT_RESPAWN_SHOP, 0);
+    assert(strstr(rendered_text, "JUMPBACKIN") && strstr(rendered_text, "OPENTHESHOP"));
+    /* With the key held the table says how to come back. */
+    scores_held = true;
+    draw_death(1920, 1080, widest, LAYOUT_RESPAWN_SHOP, 75);
+    assert(strstr(rendered_text, "SCORE") && strstr(rendered_text, "LEFTCLICK:JUMPBACKINENTER:SHOP"));
+    assert(!strstr(rendered_text, "CAUGHT"));
+    scores_held = false;
+    /* The menu lies over it: no second set of words, and no older hint either. */
+    keydest_t dest = cls.key_dest;
+    cls.key_dest = key_menu;
+    draw_death(1920, 1080, widest, LAYOUT_RESPAWN_SHOP, 75);
+    SCR_DrawRespawnHint(&cl.frame.playerstate, false, 0, 0, 1920, 1080);
+    assert(!text_length && !fills);
+    cls.key_dest = dest;
+    /* A killer who cannot be drawn is nobody; a broken comment is no card. */
+    draw_death(1920, 1080, "999 0 \"X GOT YOU\" \"\"", 0, 0);
+    assert(strstr(rendered_text, "XGOTYOU"));
+    for (int i = 0; i < 3; ++i)
+    {
+        draw_death(1920, 1080, ((const char *[]){"", "2 0", "2 0 \"\" \"\""})[i], 0, 0);
+        assert(strstr(rendered_text, "SCORE"));
+    }
+    keybindings[K_MOUSE1] = NULL;
+    puts("Death card: killer, weapon, wait, shop, held scores and broken comments passed");
+}
+
+/* What stands on top of the screen in one mode. */
+static const char *strip(int mode, int layouts)
+{
+    cl.frame.playerstate.stats[STAT_MATCH_MODE] = mode;
+    cl.frame.playerstate.stats[STAT_LAYOUTS] = LAYOUT_DEATHMATCH | layouts;
+    cell_count = text_rows = text_length = fills = 0;
+    rendered_text[0] = 0;
+    if (!SCR_DrawObjective(&cl.frame.playerstate, 0, 18, 1920, 3))
+        assert(!fills && !text_length);
+    return rendered_text;
+}
+#define STRIP(mode, layouts, words) \
+    do { if (strcmp(strip(mode, layouts), words)) { fprintf(stderr, "%s: %s\n", words, rendered_text); abort(); } } while (0)
+
+static void test_match_hud(void)
+{
+    enum { TEAMS = LAYOUT_TEAM_DEATHMATCH };
+    static const int sizes[][2] = {{1920, 1080}, {3840, 2160}, {1440, 1080}, {1280, 720}, {800, 600}, {640, 480}};
+    short *stats = cl.frame.playerstate.stats;
+
+    check_bounds = strings_too = true;
+    match_setup(1920, 1080, "100 0 1");
+    stats[STAT_OBJECTIVE_TIME] = 50;
+    stats[STAT_OBJECTIVE_A + 1] = stats[STAT_OBJECTIVE_B + 1] = 0;
+    stats[STAT_OBJECTIVE_A] = 400;
+    /* Nothing where the marker or the score card says enough. */
+    STRIP(MATCH_DEATHMATCH, 0, "");
+    STRIP(MATCH_DEATHMATCH, TEAMS, "");
+    STRIP(MATCH_HILL, 0, "");
+    STRIP(MATCH_HILL, TEAMS, "");
+    stats[STAT_OBJECTIVE] = PP_TEAM_GREEN << 4 | FLAG_TAKEN << 2;
+    stats[STAT_OBJECTIVE_B] = -400;
+    STRIP(MATCH_CTF, TEAMS, "GHOMERTAKENBEHIND");
+    stats[STAT_OBJECTIVE] = ROUND_LIVE;
+    stats[STAT_OBJECTIVE_TIME] = 130;
+    stats[STAT_OBJECTIVE_A] = 5;
+    STRIP(MATCH_SURVIVAL, 0, "SURVIVAL5ALIVE2:10");
+    STRIP(MATCH_ZOMBIES, 0, "SURVIVE5LEFT2:10");
+    /* The table and the death card take its place, except for who is out. */
+    STRIP(MATCH_ZOMBIES, 1, "");
+    stats[STAT_HEALTH] = 0;
+    STRIP(MATCH_ZOMBIES, 0, "");
+    STRIP(MATCH_SURVIVAL, 1, "OUT5ALIVE2:10");
+    scores_held = true;
+    STRIP(MATCH_SURVIVAL, 1, "");
+    scores_held = false;
+    stats[STAT_HEALTH] = 100;
+    /* An older server sends no goal, so there is no score card either. */
+    Q_strlcpy(cl.configstrings[CS_MATCH_GOAL], "", MAX_QPATH);
+    stats[STAT_OBJECTIVE] = HILL_CONTESTED;
+    assert(!strncmp(strip(MATCH_HILL, 0), "HILLCONTESTED130s", 17));
+
+    /* Everything on the screen at once, at its widest. */
+    for (int i = 0; i < ARRLEN(sizes); ++i)
+    {
+        for (int teams = 0; teams < 2; ++teams)
+        {
+            match_setup(sizes[i][0], sizes[i][1], "99999 120 1");
+            stats[STAT_LAYOUTS] = LAYOUT_DEATHMATCH | (teams ? TEAMS : 0);
+            stats[STAT_MATCH_MODE] = MATCH_CTF;
+            stats[STAT_OBJECTIVE] = PP_TEAM_GREEN << 4 | CTF_CARRYING | FLAG_TAKEN;
+            stats[STAT_OBJECTIVE_A] = -400;
+            stats[STAT_OBJECTIVE_A + 2] = -400;
+            stats[STAT_FRAGS] = -12345;
+            stats[STAT_RIVAL_SCORE] = -9999;
+            stats[STAT_RIVAL_PLAYER] = 5;
+            Q_strlcpy(cl.configstrings[CS_IMAGES + 1], PP_SPRUES_ICON, MAX_QPATH);
+            Q_strlcpy(cl.configstrings[CS_IMAGES + 2], "a_grenades", MAX_QPATH);
+            stats[STAT_SPRUES_ICON] = 1;
+            stats[STAT_SPRUES_HIGH] = 100;
+            stats[STAT_GRENADE_ICON] = stats[STAT_AMMO_ICON] = 2;
+            stats[STAT_ARMOR] = stats[STAT_AMMO] = 200;
+            stats[STAT_GRENADES] = 50;
+            assert(SCR_DrawMatchHUD(&cl.frame.playerstate, SCR_GetHUDScale()));
+            SCR_DrawCornerBar(&cl.frame.playerstate, SCR_GetHUDScale());
+            check_letters();
+            assert(strstr(rendered_text, "FIRSTTO99999") && strstr(rendered_text, "-12345"));
+            assert(strstr(rendered_text, "RECOVEROURSBEHINDDOWN"));
+        }
+    }
+    check_bounds = strings_too = false;
+
+    /* The longest name never runs into its score, which is drawn before it. */
+    for (int i = 0; i < ARRLEN(sizes); ++i)
+    {
+        match_setup(sizes[i][0], sizes[i][1], "100 0 1");
+        stats[STAT_LAYOUTS] = LAYOUT_DEATHMATCH;
+        stats[STAT_RIVAL_SCORE] = 100;
+        stats[STAT_RIVAL_PLAYER] = 5;
+        assert(SCR_DrawMatchHUD(&cl.frame.playerstate, SCR_GetHUDScale()));
+        int first = 0, run = 0;
+        for (int j = 0; j < cell_count && run < 15; ++j)
+            if (cells[j][3] != 'W') run = 0;
+            else if (!run++) first = j;
+        assert(run < 15 || (first >= 3 && cells[first - 3][3] == '1' &&
+            cells[first + 14][0] + cells[first + 14][2] + cells[first][2] / 2 <= cells[first - 3][0]));
+        if (sizes[i][0] >= 640) assert(run == 15);
+    }
+
+    char line[80];
+    match_setup(960, 540, "100 0 1");
+    stats[STAT_FRAGS] = 12;
+    assert(SCR_MatchScoreLine(&cl.frame.playerstate, line, sizeof(line)) && !strcmp(line, "YOU 12  FIRST TO 100"));
+    stats[STAT_RIVAL_SCORE] = 37;
+    stats[STAT_RIVAL_PLAYER] = 4;
+    assert(SCR_MatchScoreLine(&cl.frame.playerstate, line, sizeof(line)) && !strcmp(line, "YOU 12  Mia 37  FIRST TO 100"));
+    puts("Match HUD: strip only where it is needed, score card and corner bar apart from it passed");
+}
+
 static void test_monstrosity(void)
 {
     setup(480, 270);
@@ -874,6 +1178,10 @@ int main(void)
     test_climbing_claw();
     test_tank_hud();
     test_monstrosity();
+    test_hill_marker();
+    test_match_table();
+    test_match_death();
+    test_match_hud();
 
     /* The debug graph must read consecutive samples after multiple wraps. */
     cvar_t height = {.value = 32}, scale = {.value = 1}, shift = {0};

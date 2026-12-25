@@ -106,6 +106,13 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(len(data), end)
             self.assertNotIn(255, data[100:])
 
+    def test_big_zero_has_no_slash(self):
+        for prefix in ('num_', 'anum_'):
+            width, height, pixels = decode_pcx(self.assets[f'pics/{prefix}0.pcx'])[:3]
+            # The middle of the digit is a hole, as in an O.
+            for y in range(height // 2 - 4, height // 2 + 4):
+                self.assertEqual(pixels[y * width + width // 2], pixels[0])
+
     def test_overlay_images_fit_engine_text_layouts(self):
         self.assertEqual(decode_pcx(self.assets['pics/num_0.pcx'])[:2], (16, 24))
         self.assertEqual(decode_pcx(self.assets['pics/field_3.pcx'])[:2], (50, 24))
