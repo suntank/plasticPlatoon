@@ -761,6 +761,8 @@ void CL_LadderAimInput(pp_ladder_aim_input_t *in, unsigned short pm_flags, int p
 	const pmove_state_t *frame, float seconds, float fov_x, float fov_y, qboolean ads);
 void CL_RefreshCmd(void);
 void CL_SendCmd (void);
+qboolean CL_ScoresHeld(void);
+qboolean CL_ScoresReleased(void);
 void CL_RefreshMove(void);
 
 void CL_ClearState (void);

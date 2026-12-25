@@ -597,6 +597,12 @@ SV_CalcBlend(edict_t *ent)
 		}
 	}
 
+	/* The dead need to read, and to see who got them. */
+	if (deathmatch->value && ent->deadflag)
+	{
+		ent->client->damage_alpha = Q_min(ent->client->damage_alpha, 0.25f);
+	}
+
 	/* add for damage */
 	if (ent->client->damage_alpha > 0)
 	{
@@ -1345,14 +1351,15 @@ newanim:
 static void
 ClientUpdateLayouts(edict_t *ent)
 {
-	if ((level.framenum & 31) != 0)
-	{
-		return;
-	}
-	if (ent->client->showscores)
+	/* The scores count the seconds until a respawn. */
+	if (ent->client->showscores && level.framenum % 10 == 0)
 	{
 		DeathmatchScoreboardMessage(ent, ent->enemy);
 		gi.unicast(ent, false);
+	}
+	if ((level.framenum & 31) != 0)
+	{
+		return;
 	}
 	if (ent->client->showhelp)
 	{

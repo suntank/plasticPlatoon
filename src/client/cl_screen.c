@@ -2206,6 +2206,9 @@ SCR_DrawRescueMarker(const refdef_t *view, const centity_t *teammate,
 	DrawStringScaled(x, y, "+", glyph / 8.0f);
 }
 
+static qboolean SCR_DrawMatchLayout(char *layout, const player_state_t *ps, int playernum,
+	const ss_local_player_t *slot, int x, int y, int w, int h);
+
 static void
 SCR_ExecuteLayoutString(char *s)
 {
@@ -2228,6 +2231,20 @@ SCR_DrawViewportLayout(char *layout, const frame_t *frame, int playernum,
 	float scale;
 
 	if (!layout || !layout[0] || !frame || width <= 0 || height <= 0)
+	{
+		return;
+	}
+
+	const ss_local_player_t *slot = SS_GetSlot(0);
+	for (int i = 1; i < SS_MAX_LOCAL_PLAYERS && playernum != cl.playernum; i++)
+	{
+		const ss_local_player_t *guest = SS_GetSlot(i);
+		if (guest && guest->active && guest->playernum == playernum)
+		{
+			slot = guest;
+		}
+	}
+	if (SCR_DrawMatchLayout(layout, &frame->playerstate, playernum, slot, left, top, width, height))
 	{
 		return;
 	}
@@ -4510,6 +4527,8 @@ SCR_DrawQuartermaster(char *layout, const frame_t *frame, const cl_qm_purchase_t
 	Draw_SetUIOpacity(1.0f);
 }
 
+#include "cl_matchhud.inc"
+
 static const char *
 SCR_GameBirdStatIcon(const player_state_t *ps, int stat, const char *fallback)
 {
@@ -4698,7 +4717,11 @@ SCR_DrawLayout(void)
 		return;
 	}
 
-	SCR_ExecuteLayoutString(cl.layout);
+	if (!SCR_DrawMatchLayout(cl.layout, &cl.frame.playerstate, cl.playernum, NULL,
+		0, 0, viddef.width, viddef.height))
+	{
+		SCR_ExecuteLayoutString(cl.layout);
+	}
 }
 
 /* The slime sticks to the outside of this viewport. Loose drops carry on
@@ -5263,6 +5286,11 @@ void
 SCR_DrawRespawnHint(const player_state_t *ps, qboolean gamepad, int x, int y, int w, int h)
 {
 	int layouts = ps->stats[STAT_LAYOUTS];
+	if (match_panel_drawn)
+	{
+		match_panel_drawn = false;
+		return;
+	}
 	qboolean live = (layouts & 1) && (layouts & LAYOUT_LOCAL_SHOP) && PP_MatchShopAvailable(ps->stats);
 	if ((!live && !(layouts & LAYOUT_RESPAWN_SHOP)) || (layouts & LAYOUT_QUARTERMASTER))
 	{
