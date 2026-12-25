@@ -478,93 +478,6 @@ Default_MenuKey(menuframework_s *m, int key)
 	return sound;
 }
 
-/*
- * Draws one solid graphics character cx and cy are in 320*240
- * coordinates, and will be centered on higher res screens.
- */
-static void
-M_DrawCharacter(int cx, int cy, int num)
-{
-	float scale = SCR_GetMenuScale();
-	Draw_CharScaled(cx + ((int)(viddef.width - 320 * scale) >> 1), cy + ((int)(viddef.height - 240 * scale) >> 1), num, scale);
-}
-
-static void
-M_Print(int x, int y, char *str)
-{
-	int cx, cy;
-	float scale = SCR_GetMenuScale();
-
-	cx = x;
-	cy = y;
-	while (*str)
-	{
-		if (*str == '\n')
-		{
-			cx = x;
-			cy += 8;
-		}
-		else
-		{
-			M_DrawCharacter(cx * scale, cy * scale, (*str) + 128);
-			cx += 8;
-		}
-		str++;
-	}
-}
-
-static void
-M_DrawTextBox(int x, int y, int width, int lines)
-{
-	int cx, cy;
-	int n;
-	float scale = SCR_GetMenuScale();
-
-	/* draw left side */
-	cx = x;
-	cy = y;
-	M_DrawCharacter(cx * scale, cy * scale, 1);
-
-	for (n = 0; n < lines; n++)
-	{
-		cy += 8;
-		M_DrawCharacter(cx * scale, cy * scale, 4);
-	}
-
-	M_DrawCharacter(cx * scale, cy * scale + 8 * scale, 7);
-
-	/* draw middle */
-	cx += 8;
-
-	while (width > 0)
-	{
-		cy = y;
-		M_DrawCharacter(cx * scale, cy * scale, 2);
-
-		for (n = 0; n < lines; n++)
-		{
-			cy += 8;
-			M_DrawCharacter(cx * scale, cy * scale, 5);
-		}
-
-		M_DrawCharacter(cx * scale, cy *scale + 8 * scale, 8);
-		width -= 1;
-		cx += 8;
-	}
-
-	/* draw right side */
-	cy = y;
-	M_DrawCharacter(cx * scale, cy * scale, 3);
-
-	for (n = 0; n < lines; n++)
-	{
-		cy += 8;
-		M_DrawCharacter(cx * scale, cy * scale, 6);
-	}
-
-	M_DrawCharacter(cx * scale, cy * scale + 8 * scale, 9);
-}
-
 /* Keep system messages legible at one physical pixel per font pixel. */
 static int
 M_CompactWrapLines(const char *text, char lines[][80], int columns, int maxlines)
@@ -595,14 +508,11 @@ M_CompactWrapLines(const char *text, char lines[][80], int columns, int maxlines
 	return count;
 }
 
+static void Popup_Draw(const char *text);
 
 static void
 M_Popup(void)
 {
-	int width, lines;
-	int n;
-	char *str;
-
 	if (!m_popup_string)
 	{
 		return;
@@ -640,46 +550,19 @@ M_Popup(void)
 		return;
 	}
 
-	width = lines = n = 0;
-	for (str = m_popup_string; *str; str++)
-	{
-		if (*str == '\n')
-		{
-			lines++;
-			n = 0;
-		}
-		else
-		{
-			n++;
-			if (n > width)
-			{
-				width = n;
-			}
-		}
-	}
-	if (n)
-	{
-		lines++;
-	}
-
-	if (width)
-	{
-		int x, y;
-		width += 2;
-
-		x = (320 - (width + 2) * 8) / 2;
-		y = (240 - (lines + 2) * 8) / 3;
-
-		M_DrawTextBox(x, y, width, lines);
-		M_Print(x + 16, y + 8, m_popup_string);
-	}
+	Popup_Draw(m_popup_string);
 }
+
+static void M_Main_Draw(void);
+
+#include "play_tile.inc"
 
 /*
  * MAIN MENU
  */
 
 static menuframework_s s_main;
+static const char *s_main_note; /* Takes the place of the hint until the next key. */
 
 static void
 ResumeGameFunc(void *unused)
@@ -741,31 +624,71 @@ SpectatorToggleFunc(void *unused)
 }
 
 static void
+MainPlayerFunc(void *unused)
+{
+	M_Menu_PlayerConfig_f();
+	if (m_active.draw == s_main.draw)
+	{
+		s_main_note = "NO PLAYER MODELS FOUND";
+	}
+}
+
+static const char *
+MainPlayerName(void *unused)
+{
+	return PlayerName_Shown();
+}
+
+static const char *
+MainOtherGames(void *unused)
+{
+	return PlayTile_OtherGames();
+}
+
+static void
 InitMainMenu(void)
 {
-	static const struct
+	typedef struct
 	{
 		const char *label;
 		const char *help;
 		void (*callback)(void *);
-	} actions[] = {
+	} main_row_t;
+	static const main_row_t first_screen[] = {
+		{"Play", NULL, PlayFunc},
+		{"Multiplayer", "Local & network play", MultiplayerFunc},
+		{"Campaign", "Missions, difficulty & saves", GameFunc},
+		{"Player", "Name & uniform", MainPlayerFunc},
+		{"Options & controls", "Sound, input & aim", OptionsFunc},
+		{"Display settings", "Video & performance", VideoFunc},
+		{"Quit", "Close Plastic Platoon", QuitFunc}
+	};
+	static const main_row_t in_game[] = {
 		{"Resume mission", "Return to the action", ResumeGameFunc},
 		{"Collection", "Skins & all unlocks", CollectionFunc},
 		{"Quartermaster", "Gear for your next spawn", MatchQuartermasterFunc},
 		{"Spectate match", "Follow players and bots", SpectatorToggleFunc},
-		{"New game / saves", "Difficulty & saves", GameFunc},
+		{"Campaign & saves", "Save, load or start over", GameFunc},
 		{"Multiplayer", "Local & network play", MultiplayerFunc},
 		{"Options & controls", "Sound, input & aim", OptionsFunc},
 		{"Display settings", "Video & performance", VideoFunc},
 		{"Quit", "Close Plastic Platoon", QuitFunc}
 	};
-	static menuaction_s s_main_actions[ARRLEN(actions)];
-	int first = cls.state == ca_active ? 0 : 1;
+	static menuaction_s s_main_actions[ARRLEN(in_game)];
+	const main_row_t *actions = in_game;
+	int first = cls.state == ca_active ? 0 : 1, count = ARRLEN(in_game);
 
+	if (cls.state == ca_disconnected)
+	{
+		actions = first_screen;
+		first = 0;
+		count = ARRLEN(first_screen);
+	}
 	memset(&s_main, 0, sizeof(s_main));
 	s_main.title = "PLASTIC PLATOON";
+	s_main_note = NULL;
 	memset(s_main_actions, 0, sizeof(s_main_actions));
-	for (int i = first; i < ARRLEN(actions); i++)
+	for (int i = first; i < count; i++)
 	{
 		menucommon_s *item = &s_main_actions[i].generic;
 		if (actions[i].callback == CollectionFunc &&
@@ -790,6 +713,14 @@ InitMainMenu(void)
 			item->name = "Join match";
 			item->statusbar = "Return as a player";
 		}
+		if (actions == first_screen && actions[i].callback == MultiplayerFunc)
+		{
+			item->compact_value = MainOtherGames;
+		}
+		if (actions[i].callback == MainPlayerFunc)
+		{
+			item->compact_value = MainPlayerName;
+		}
 		item->callback = actions[i].callback;
 		Menu_AddItem(&s_main, item);
 	}
@@ -807,15 +738,21 @@ M_Main_Draw(void)
 	float title_scale;
 
 	int spacing = compact ? (s_main.nitems > 8 ? 16 : s_main.nitems > 7 ? 17 : 19) : 24;
+	/* The first row of the first screen is a tile. Its height is part of the
+	 * layout, never of what it says, so that no row moves under a finger. */
+	const menucommon_s *first = s_main.items[0];
+	qboolean has_tile = first->callback == PlayFunc;
+	float tile = has_tile ? PlayTile_Height(compact, spacing) : spacing;
+	float head = compact ? (has_tile ? 34 : 62) : 70;
 	scale = fminf(scale, fminf(viddef.width / (compact ? 238.0f : 400.0f),
-		viddef.height / Q_max(224.0f, 88.0f + s_main.nitems * spacing)));
+		viddef.height / Q_max(224.0f, head + 18 + tile + (s_main.nitems - 1) * spacing)));
 	glyph = Q_max(1, (int)(scale * 8));
 	scale = glyph / 8.0f;
 	title_scale = (compact ? 2.0f : 3.0f) * scale;
 	panel = 21 * glyph;
 	row_height = spacing * scale;
 	x = compact ? 10 * scale : viddef.width / 15;
-	y = (viddef.height - (int)(88 * scale) - s_main.nitems * row_height) / 2;
+	y = (viddef.height - (int)((head + 18 + tile) * scale) - (s_main.nitems - 1) * row_height) / 2;
 
 	Draw_Fill(x, y, 22 * scale, Q_max(1, (int)(2 * scale)), PP_UI_BRASS);
 	if (paused)
@@ -824,11 +761,27 @@ M_Main_Draw(void)
 			"MATCH MENU" : "MISSION PAUSED";
 		DrawAltStringScaled(x + 30 * scale, y - 3 * scale, label, scale);
 	}
-	DrawStringScaled(x, y + 12 * scale, "PLASTIC", title_scale);
-	DrawStringScaled(x, y + (compact ? 34 : 38) * scale, "PLATOON", title_scale);
-	y += (compact ? 62 : 70) * scale;
+	if (compact && has_tile)
+	{
+		title_scale = fminf(title_scale, (viddef.width - 2 * x) / (15 * 8.0f));
+		DrawStringScaled(x, y + 8 * scale, "PLASTIC PLATOON", title_scale);
+	}
+	else
+	{
+		DrawStringScaled(x, y + 12 * scale, "PLASTIC", title_scale);
+		DrawStringScaled(x, y + (compact ? 34 : 38) * scale, "PLATOON", title_scale);
+	}
+	y += head * scale;
+	if (has_tile)
+	{
+		int width = compact ? viddef.width - 2 * x : 31 * glyph;
 
-	for (int i = 0; i < s_main.nitems; i++, y += row_height)
+		M_PointerRow(&s_main, 0, x, y, width, tile * scale);
+		PlayTile_Draw(x, y, width, tile * scale - Q_max(1, (int)(2 * scale)), scale, focus == first);
+		y += tile * scale;
+	}
+
+	for (int i = has_tile; i < s_main.nitems; i++, y += row_height)
 	{
 		const menucommon_s *item = s_main.items[i];
 		qboolean selected = item == focus;
@@ -842,19 +795,35 @@ M_Main_Draw(void)
 			DrawAltStringScaled(x + panel - 12 * scale, y + (row_height - glyph) / 2, ">", scale);
 		}
 		DrawStringScaled(x + 7 * scale, y + (row_height - glyph) / 2, item->name, scale);
+		const char *value = item->compact_value ? item->compact_value((void *)item) : NULL;
+		if (value)
+		{
+			int size = item->callback == MultiplayerFunc ? Q_max(8, glyph * 2 / 3) : glyph;
+			int columns = Q_min((int)strlen(value), (panel - (int)(strlen(item->name) + 3) * glyph) / size);
+
+			Page_Text(x + panel - columns * size - (selected ? 2 : 1) * glyph,
+				y + (row_height - size) / 2, size, columns, value, true);
+		}
 	}
 
-	if (focus && focus->statusbar)
+	const char *hint = s_main_note ? s_main_note : has_tile && focus == first ? PlayTile_Hint() :
+		focus ? focus->statusbar : NULL;
+	if (hint)
 	{
-		int hint_y = y + (int)(8 * scale);
-
-		DrawAltStringScaled(x, hint_y, focus->statusbar, scale);
+		DrawAltStringScaled(x, y + (int)(8 * scale), hint, scale);
 	}
 }
 
 static const char *
 M_Main_Key(int key)
 {
+	s_main_note = NULL;
+	if (cls.state == ca_disconnected && Key_GetMenuKey(key) == K_ESCAPE)
+	{
+		/* Nothing is behind the first screen but the console. */
+		s_main.cursor = s_main.nitems - 1;
+		return menu_move_sound;
+	}
 	return Default_MenuKey(&s_main, key);
 }
 
@@ -897,8 +866,7 @@ static void
 Multiplayer_UpdateRows(void)
 {
 	qboolean split = SS_IsSplitScreenSelected();
-	s_join_network_server_action.generic.name = SS_GetTransport() == SS_TRANSPORT_INTERNET ?
-		" join network server" : " find LAN servers";
+	s_join_network_server_action.generic.y = split ? 40 : 28;
 	s_start_network_server_action.generic.name = split ? " set up split-screen" : " configure session";
 	s_multiplayer_menu.nitems = 0;
 	Menu_AddItem(&s_multiplayer_menu, &s_play_mode_box);
@@ -907,9 +875,9 @@ Multiplayer_UpdateRows(void)
 	{
 		Menu_AddItem(&s_multiplayer_menu, &s_split_lan_box);
 	}
-	else
+	Menu_AddItem(&s_multiplayer_menu, &s_join_network_server_action);
+	if (!split)
 	{
-		Menu_AddItem(&s_multiplayer_menu, &s_join_network_server_action);
 		Menu_AddItem(&s_multiplayer_menu, &s_player_setup_action);
 		Menu_AddItem(&s_multiplayer_menu, &s_customize_options_action);
 	}
@@ -923,14 +891,64 @@ MultiplayerPlayModeCallback(void *unused)
 	Multiplayer_UpdateRows();
 }
 
+/* What a row is called, what it is for and what is chosen on the right. */
+static void
+Multiplayer_RowWords(const void *item, const char **title, const char **what, char *value, size_t size)
+{
+	static const char *const modes[] = {
+		"EVERYONE ON THIS SCREEN", "ON THIS NETWORK", "OVER THE INTERNET"
+	};
+
+	value[0] = 0;
+	if (item == &s_play_mode_box)
+	{
+		*title = "PLAY MODE";
+		*what = modes[SS_FIRST_TRANSPORT + s_play_mode_box.curvalue];
+		Com_sprintf(value, size, "< %s >", s_play_mode_box.itemnames[s_play_mode_box.curvalue]);
+	}
+	else if (item == &s_start_network_server_action)
+	{
+		qboolean split = SS_IsSplitScreenSelected();
+
+		*title = split ? "SET UP SPLIT-SCREEN" : "START A GAME HERE";
+		*what = split ? "WHO PLAYS, THE MAP AND THE RULES" : "PICK THE MAP, THE RULES AND THE BOTS";
+	}
+	else if (item == &s_split_lan_box)
+	{
+		*title = "LET OTHERS JOIN";
+		*what = "FROM OTHER DEVICES ON THIS NETWORK";
+		Com_sprintf(value, size, "< %s >", s_split_lan_box.itemnames[s_split_lan_box.curvalue]);
+	}
+	else if (item == &s_join_network_server_action)
+	{
+		*title = "FIND A GAME";
+		*what = "SEE WHO IS PLAYING, AND JOIN";
+	}
+	else if (item == &s_player_setup_action)
+	{
+		*title = "YOUR SOLDIER";
+		*what = "NAME, UNIFORM AND TEAM";
+		Q_strlcpy(value, PlayerName_Shown(), size);
+	}
+	else
+	{
+		*title = "CONTROLS";
+		*what = "KEYS, MOUSE AND GAMEPAD";
+	}
+}
+
 static void
 Multiplayer_MenuDraw(void)
 {
-	M_Banner("m_banner_multiplayer");
-
 	Menu_AdjustCursor(&s_multiplayer_menu, 1);
 	s_multiplayer_menu.title = "MULTIPLAYER";
-	Menu_Draw(&s_multiplayer_menu);
+	if (Menu_IsCompact())
+	{
+		Menu_Draw(&s_multiplayer_menu);
+		return;
+	}
+
+	Page_DrawMenu(&s_multiplayer_menu, Multiplayer_RowWords);
 }
 
 static void
@@ -954,6 +972,19 @@ JoinNetworkServerFunc(void *unused)
 static void
 StartNetworkServerFunc(void *unused)
 {
+	M_Menu_StartServer_f();
+}
+
+static void
+M_StartGameHere(void *unused)
+{
+	/* The multiplayer page may be open below. Keep it in step. */
+	SS_SetTransport(SS_TRANSPORT_LOCAL);
+	if (s_multiplayer_menu.nitems)
+	{
+		s_play_mode_box.curvalue = SS_TRANSPORT_LOCAL - SS_FIRST_TRANSPORT;
+		Multiplayer_UpdateRows();
+	}
 	M_Menu_StartServer_f();
 }
 
@@ -992,7 +1023,7 @@ Multiplayer_MenuInit(void)
 	s_join_network_server_action.generic.flags = QMF_LEFT_JUSTIFY;
 	s_join_network_server_action.generic.x = 0;
 	s_join_network_server_action.generic.y = 28;
-	s_join_network_server_action.generic.name = " join network server";
+	s_join_network_server_action.generic.name = " find a game";
 	s_join_network_server_action.generic.callback = JoinNetworkServerFunc;
 
 	s_start_network_server_action.generic.type = MTYPE_ACTION;
@@ -4234,15 +4265,15 @@ M_Menu_Mods_f(void)
 
 
 static menuframework_s s_game_menu;
-static menuaction_s s_easy_game_action;
-static menuaction_s s_medium_game_action;
-static menuaction_s s_hard_game_action;
-static menuaction_s s_hardp_game_action;
+static menuaction_s s_continue_game_action;
+static menulist_s s_new_game_box; /* with its difficulty */
 static menuaction_s s_load_game_action;
 static menuaction_s s_save_game_action;
 static menuaction_s s_credits_action;
 static menuaction_s s_mods_action;
-static menuseparator_s s_blankline;
+static char campaign_slot[MAX_QPATH], campaign_title[32];
+
+static const char *M_CompactSaveTitle(const char *comment);
 
 static void
 StartGame(void)
@@ -4259,35 +4290,45 @@ StartGame(void)
 	Cvar_SetValue("coop", 0);
 
 	Cbuf_AddText("loading ; killserver ; wait ; newgame\n");
+	game_starting = cls.realtime;
 	cls.key_dest = key_game;
 }
 
-static void
-EasyGameFunc(void *data)
+/* Looks for the mission someone stopped in. False if there is none. */
+static qboolean
+Campaign_FindSave(void)
 {
-	Cvar_ForceSet("skill", "0");
-	StartGame();
+	char comment[32];
+
+	campaign_slot[0] = campaign_title[0] = '\0';
+	if (!SV_NewestSoloSave(campaign_slot, sizeof(campaign_slot), comment, sizeof(comment)))
+	{
+		return false;
+	}
+	Q_strlcpy(campaign_title, M_CompactSaveTitle(comment), sizeof(campaign_title));
+	for (char *c = campaign_title; *c; ++c)
+	{
+		*c = toupper((unsigned char)*c); /* like the rest of the page */
+	}
+	return true;
+}
+
+static const char *
+Campaign_SaveTitle(void)
+{
+	return campaign_title[0] ? campaign_title : "WHERE YOU STOPPED";
 }
 
 static void
-MediumGameFunc(void *data)
+Campaign_Continue(void *unused)
 {
-	Cvar_ForceSet("skill", "1");
-	StartGame();
-}
-
-static void
-HardGameFunc(void *data)
-{
-	Cvar_ForceSet("skill", "2");
-	StartGame();
-}
-
-static void
-HardpGameFunc(void *data)
-{
-	Cvar_ForceSet("skill", "3");
-	StartGame();
+	if (SS_IsSessionActive())
+	{
+		SplitScreenMenuBlockedMessage("Exit the current split-screen match first.");
+		return;
+	}
+	Cbuf_AddText(va("load %s\n", campaign_slot));
+	M_ForceMenuOff();
 }
 
 static void
@@ -4315,101 +4356,110 @@ ModsFunc(void *unused)
 }
 
 static void
+Game_AddRow(menucommon_s *item, int type, const char *name, void (*callback)(void *))
+{
+	*item = (menucommon_s){
+		.type = type, .name = name, .callback = callback, .y = s_game_menu.nitems * 18,
+		.flags = type == MTYPE_ACTION ? QMF_LEFT_JUSTIFY : 0,
+	};
+	Menu_AddItem(&s_game_menu, item);
+}
+
+static void
 Game_MenuInit(void)
 {
-	Mods_NamesInit();
+	static const char *difficulties[] = {"Easy", "Medium", "Hard", "Hard+", NULL};
 
+	Mods_NamesInit();
 	s_game_menu.x = (int)(viddef.width * 0.50f);
 	s_game_menu.nitems = 0;
+	s_game_menu.cursor = 0;
 
-	s_easy_game_action.generic.type = MTYPE_ACTION;
-	s_easy_game_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_easy_game_action.generic.x = 0;
-	s_easy_game_action.generic.y = 0;
-	s_easy_game_action.generic.name = "easy";
-	s_easy_game_action.generic.callback = EasyGameFunc;
-
-	s_medium_game_action.generic.type = MTYPE_ACTION;
-	s_medium_game_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_medium_game_action.generic.x = 0;
-	s_medium_game_action.generic.y = 10;
-	s_medium_game_action.generic.name = "medium";
-	s_medium_game_action.generic.callback = MediumGameFunc;
-
-	s_hard_game_action.generic.type = MTYPE_ACTION;
-	s_hard_game_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_hard_game_action.generic.x = 0;
-	s_hard_game_action.generic.y = 20;
-	s_hard_game_action.generic.name = "hard";
-	s_hard_game_action.generic.callback = HardGameFunc;
-
-	s_hardp_game_action.generic.type = MTYPE_ACTION;
-	s_hardp_game_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_hardp_game_action.generic.x = 0;
-	s_hardp_game_action.generic.y = 30;
-	s_hardp_game_action.generic.name = "hard+";
-	s_hardp_game_action.generic.callback = HardpGameFunc;
-
-	s_blankline.generic.type = MTYPE_SEPARATOR;
-
-	s_load_game_action.generic.type = MTYPE_ACTION;
-	s_load_game_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_load_game_action.generic.x = 0;
-	s_load_game_action.generic.y = 50;
-	s_load_game_action.generic.name = "load game";
-	s_load_game_action.generic.callback = LoadGameFunc;
-
-	s_save_game_action.generic.type = MTYPE_ACTION;
-	s_save_game_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_save_game_action.generic.x = 0;
-	s_save_game_action.generic.y = 60;
-	s_save_game_action.generic.name = "save game";
-	s_save_game_action.generic.callback = SaveGameFunc;
-
-	s_credits_action.generic.type = MTYPE_ACTION;
-	s_credits_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_credits_action.generic.x = 0;
-	s_credits_action.generic.y = 70;
-	s_credits_action.generic.name = "credits";
-	s_credits_action.generic.callback = CreditsFunc;
-
-	Menu_AddItem(&s_game_menu, (void *)&s_easy_game_action);
-	Menu_AddItem(&s_game_menu, (void *)&s_medium_game_action);
-	Menu_AddItem(&s_game_menu, (void *)&s_hard_game_action);
-	Menu_AddItem(&s_game_menu, (void *)&s_hardp_game_action);
-	Menu_AddItem(&s_game_menu, (void *)&s_blankline);
-	Menu_AddItem(&s_game_menu, (void *)&s_load_game_action);
-	Menu_AddItem(&s_game_menu, (void *)&s_save_game_action);
-	Menu_AddItem(&s_game_menu, (void *)&s_credits_action);
-
-	if(nummods > 1)
+	/* Someone who plays right now sees where they are. */
+	if (cls.state == ca_disconnected && Campaign_FindSave())
 	{
-		s_mods_action.generic.type = MTYPE_ACTION;
-		s_mods_action.generic.flags = QMF_LEFT_JUSTIFY;
-		s_mods_action.generic.x = 0;
-		s_mods_action.generic.y = 90;
-		s_mods_action.generic.name = "mods";
-		s_mods_action.generic.callback = ModsFunc;
-
-		Menu_AddItem(&s_game_menu, (void *)&s_blankline);
-		Menu_AddItem(&s_game_menu, (void *)&s_mods_action);
+		Game_AddRow(&s_continue_game_action.generic, MTYPE_ACTION, "Continue", Campaign_Continue);
+		s_continue_game_action.generic.statusbar = campaign_title;
 	}
-
+	Game_AddRow(&s_new_game_box.generic, MTYPE_SPINCONTROL, "New game", NULL);
+	s_new_game_box.generic.statusbar = "LEFT/RIGHT: DIFFICULTY";
+	s_new_game_box.itemnames = difficulties;
+	s_new_game_box.curvalue = Q_clamp((int)Cvar_Get("skill", "1", CVAR_LATCH)->value, 0, 3);
+	Game_AddRow(&s_load_game_action.generic, MTYPE_ACTION, "Load a save", LoadGameFunc);
+	if (cls.state == ca_active)
+	{
+		Game_AddRow(&s_save_game_action.generic, MTYPE_ACTION, "Save this game", SaveGameFunc);
+	}
+	Game_AddRow(&s_credits_action.generic, MTYPE_ACTION, "Credits", CreditsFunc);
+	if (nummods > 1)
+	{
+		Game_AddRow(&s_mods_action.generic, MTYPE_ACTION, "Mods", ModsFunc);
+	}
 	Menu_Center(&s_game_menu);
+}
+
+static void
+Game_RowWords(const void *item, const char **title, const char **what, char *value, size_t size)
+{
+	value[0] = 0;
+	if (item == &s_continue_game_action)
+	{
+		*title = "CONTINUE";
+		*what = Campaign_SaveTitle();
+	}
+	else if (item == &s_new_game_box)
+	{
+		/* The first mission saves by itself, over the last one. */
+		*title = "NEW GAME";
+		*what = s_game_menu.items[0] == &s_continue_game_action ? "STARTS OVER AND REPLACES THE AUTOSAVE" :
+			"FROM THE ARMY BASE, MISSION BY MISSION";
+		Com_sprintf(value, size, "< %s >", s_new_game_box.itemnames[s_new_game_box.curvalue]);
+	}
+	else if (item == &s_load_game_action)
+	{
+		*title = "LOAD A SAVE";
+		*what = "QUICKSAVE, AUTOSAVE AND YOUR OWN";
+	}
+	else if (item == &s_save_game_action)
+	{
+		*title = "SAVE THIS GAME";
+		*what = "TO COME BACK TO THIS MOMENT";
+	}
+	else if (item == &s_credits_action)
+	{
+		*title = "CREDITS";
+		*what = "WHO MADE THIS GAME";
+	}
+	else
+	{
+		*title = "MODS";
+		*what = "OTHER GAMES ON THIS COMPUTER";
+	}
 }
 
 static void
 Game_MenuDraw(void)
 {
-	M_Banner("m_banner_game");
 	Menu_AdjustCursor(&s_game_menu, 1);
-	s_game_menu.title = "NEW GAME & SAVES";
-	Menu_Draw(&s_game_menu);
+	s_game_menu.title = "CAMPAIGN";
+	if (Menu_IsCompact())
+	{
+		Menu_Draw(&s_game_menu);
+		return;
+	}
+	Page_DrawMenu(&s_game_menu, Game_RowWords);
 }
 
 static const char *
 Game_MenuKey(int key)
 {
+	/* Left and right only choose. A callback would start the game on those too. */
+	if (Key_GetMenuKey(key) == K_ENTER && Menu_ItemAtCursor(&s_game_menu) == &s_new_game_box)
+	{
+		Cvar_ForceSet("skill", va("%d", s_new_game_box.curvalue));
+		StartGame();
+		return menu_move_sound;
+	}
 	return Default_MenuKey(&s_game_menu, key);
 }
 
@@ -4967,225 +5017,9 @@ M_Menu_SaveGame_f(void)
 	M_PushMenu(&s_savegame_menu);
 }
 
-/*
- * JOIN SERVER MENU
- */
-
-#define MAX_LOCAL_SERVERS 8
-
-static menuframework_s s_joinserver_menu;
-static menuseparator_s s_joinserver_server_title;
-static menuaction_s s_joinserver_search_action;
-static menuaction_s s_joinserver_address_book_action;
-static menuaction_s s_joinserver_server_actions[MAX_LOCAL_SERVERS];
-
 #ifdef PP_VR
 #include "vr_join.inc"
 #endif
-
-int m_num_servers;
-#define NO_SERVER_STRING "<no server>"
-
-/* network address */
-static netadr_t local_server_netadr[MAX_LOCAL_SERVERS];
-
-/* user readable information */
-static char local_server_names[MAX_LOCAL_SERVERS][80];
-static char local_server_netadr_strings[MAX_LOCAL_SERVERS][80];
-
-void
-M_AddToServerList(netadr_t adr, char *info)
-{
-	const char *s;
-	int i;
-
-	if (m_num_servers == MAX_LOCAL_SERVERS)
-	{
-		return;
-	}
-
-	while (*info == ' ')
-	{
-		info++;
-	}
-
-	s = NET_AdrToString(adr);
-
-	/* ignore if duplicated */
-	for (i = 0; i < m_num_servers; i++)
-	{
-		if (!strcmp(local_server_names[i], info) &&
-			!strcmp(local_server_netadr_strings[i], s))
-		{
-			return;
-		}
-	}
-
-	local_server_netadr[m_num_servers] = adr;
-	Q_strlcpy(local_server_names[m_num_servers], info,
-			sizeof(local_server_names[m_num_servers]));
-	Q_strlcpy(local_server_netadr_strings[m_num_servers], s,
-			sizeof(local_server_netadr_strings[m_num_servers]));
-	m_num_servers++;
-}
-
-static void
-JoinServerFunc(void *self)
-{
-	char buffer[128];
-	int index;
-
-	index = (int)((menuaction_s *)self - s_joinserver_server_actions);
-
-	if (Q_stricmp(local_server_names[index], NO_SERVER_STRING) == 0)
-	{
-		return;
-	}
-
-	if (index >= m_num_servers)
-	{
-		return;
-	}
-
-	Com_sprintf(buffer, sizeof(buffer), "connect %s\n",
-				NET_AdrToString(local_server_netadr[index]));
-	Cbuf_AddText(buffer);
-	M_ForceMenuOff();
-}
-
-static void
-AddressBookFunc(void *self)
-{
-	M_Menu_AddressBook_f();
-}
-
-static void
-SearchLocalGames(void)
-{
-	int i;
-
-	m_num_servers = 0;
-
-	for (i = 0; i < MAX_LOCAL_SERVERS; i++)
-	{
-		strcpy(local_server_names[i], NO_SERVER_STRING);
-		local_server_netadr_strings[i][0] = '\0';
-	}
-
-	m_popup_string = "Searching for local servers. This\n"
-					 "could take up to a minute, so\n"
-					 "please be patient.";
-	m_popup_endtime = cls.realtime + 2000;
-#ifndef PP_VR
-	M_Popup();
-
-	/* the text box won't show up unless we do a buffer swap */
-	R_EndFrame();
-#endif
-
-	/* send out info packets */
-	CL_PingServers_f();
-}
-
-static void
-SearchLocalGamesFunc(void *self)
-{
-	SearchLocalGames();
-}
-
-static void
-JoinServer_MenuInit(void)
-{
-	int i;
-	float scale = SCR_GetMenuScale();
-
-	s_joinserver_menu.x = (int)(viddef.width * 0.50f) - 120 * scale;
-	s_joinserver_menu.nitems = 0;
-
-	s_joinserver_address_book_action.generic.type = MTYPE_ACTION;
-	s_joinserver_address_book_action.generic.name = "address book";
-	s_joinserver_address_book_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_joinserver_address_book_action.generic.x = 0;
-	s_joinserver_address_book_action.generic.y = 0;
-	s_joinserver_address_book_action.generic.callback = AddressBookFunc;
-
-	s_joinserver_search_action.generic.type = MTYPE_ACTION;
-	s_joinserver_search_action.generic.name = "refresh server list";
-	s_joinserver_search_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_joinserver_search_action.generic.x = 0;
-	s_joinserver_search_action.generic.y = 10;
-	s_joinserver_search_action.generic.callback = SearchLocalGamesFunc;
-	s_joinserver_search_action.generic.statusbar = "search for servers";
-
-	s_joinserver_server_title.generic.type = MTYPE_SEPARATOR;
-	s_joinserver_server_title.generic.name = "connect to...";
-	s_joinserver_server_title.generic.y = 30;
-	s_joinserver_server_title.generic.x = 80 * scale;
-
-	for (i = 0; i < MAX_LOCAL_SERVERS; i++)
-	{
-		s_joinserver_server_actions[i].generic.type = MTYPE_ACTION;
-		s_joinserver_server_actions[i].generic.name = local_server_names[i];
-		s_joinserver_server_actions[i].generic.flags = QMF_LEFT_JUSTIFY;
-		s_joinserver_server_actions[i].generic.x = 0;
-		s_joinserver_server_actions[i].generic.y = 40 + i * 10;
-		s_joinserver_server_actions[i].generic.callback = JoinServerFunc;
-		s_joinserver_server_actions[i].generic.statusbar =
-			local_server_netadr_strings[i];
-	}
-
-#ifdef PP_VR
-	static menuaction_s join_by_ip = {.generic = {
-		.type = MTYPE_ACTION, .name = "join by IP", .flags = QMF_LEFT_JUSTIFY,
-		.callback = VR_JoinOpen, .statusbar = "Enter a server address with Touch"
-	}};
-	s_joinserver_address_book_action.generic.y += 10;
-	s_joinserver_search_action.generic.y += 10;
-	Menu_AddItem(&s_joinserver_menu, &join_by_ip);
-#endif
-	Menu_AddItem(&s_joinserver_menu, &s_joinserver_address_book_action);
-	Menu_AddItem(&s_joinserver_menu, &s_joinserver_server_title);
-	Menu_AddItem(&s_joinserver_menu, &s_joinserver_search_action);
-
-	for (i = 0; i < 8; i++)
-	{
-		Menu_AddItem(&s_joinserver_menu, &s_joinserver_server_actions[i]);
-	}
-
-	Menu_Center(&s_joinserver_menu);
-
-	SearchLocalGames();
-}
-
-static void
-JoinServer_MenuDraw(void)
-{
-	M_Banner("m_banner_join_server");
-	s_joinserver_menu.title = "JOIN A GAME";
-	Menu_Draw(&s_joinserver_menu);
-	M_Popup();
-}
-
-static const char *
-JoinServer_MenuKey(int key)
-{
-	if (m_popup_string)
-	{
-		m_popup_string = NULL;
-		return NULL;
-	}
-	return Default_MenuKey(&s_joinserver_menu, key);
-}
-
-static void
-M_Menu_JoinServer_f(void)
-{
-	JoinServer_MenuInit();
-	s_joinserver_menu.draw = JoinServer_MenuDraw;
-	s_joinserver_menu.key  = JoinServer_MenuKey;
-
-	M_PushMenu(&s_joinserver_menu);
-}
 
 /*
  * START SERVER MENU
@@ -5200,12 +5034,76 @@ static const char *no_maps[] = {"<no maps>", NULL};
 static void
 StartServer_DrawMenu(menuframework_s *menu)
 {
-	if (!Menu_IsCompact())
+	const menucommon_s *current = Menu_ItemAtCursor(menu);
+
+	if (Menu_IsCompact())
 	{
-		int width = (int)(strlen(menu->title) * 8 * SCR_GetMenuScale());
-		Menu_DrawStringDark((viddef.width - width) / 2, menu->y - 28, menu->title);
+		Menu_Draw(menu);
+		M_Popup();
+		return;
 	}
-	Menu_Draw(menu);
+
+	/* A page like Multiplayer and Your soldier. Rows get lower when there are
+	 * many of them. */
+	float unit = Page_Unit(448, 212);
+	int step = (int)(Q_clamp((viddef.height / unit - 60) / Q_max(1, menu->nitems), 11.0f, 24.0f) * unit);
+	int glyph = (int)(8 * unit), edge = Q_max(1, (int)unit), head = (int)(30 * unit), tiny = Q_max(8, (int)(20 * unit / 3));
+	int width = Q_min((int)(440 * unit), viddef.width - 8), x = Page_Left(width);
+	int y = Q_max(2, (viddef.height - head - menu->nitems * step - 2 * glyph) / 2);
+	int at = x + (int)(168 * unit), columns = (x + width - at) / glyph - 2;
+
+	Page_Text(x, y, (int)(12 * unit), 24, menu->title, true);
+	Draw_Fill(x, y + (int)(20 * unit), width, edge, PP_UI_BRASS);
+	y += head;
+	for (int i = 0; i < menu->nitems; ++i, y += step)
+	{
+		menucommon_s *item = menu->items[i];
+		const char *name = item->name + strspn(item->name, " "), *value = NULL;
+		qboolean selected = menu->cursor == i;
+		int text = y + (step - 2 * edge - glyph) / 2;
+
+		Page_Row(menu, i, x, y, width, step - 2 * edge, 2 * edge);
+		Page_Text(x + (int)(10 * unit), text, glyph, 48, name, false);
+		if (item->type == MTYPE_FIELD)
+		{
+			const menufield_s *field = (const menufield_s *)item;
+			int offset = Q_max(0, field->cursor - columns);
+
+			Page_Text(at, text, glyph, columns, field->buffer + offset, true);
+			if (selected && ((Sys_Milliseconds() / 250) & 1))
+			{
+				Draw_Fill(at + (field->cursor - offset) * glyph, text + glyph, glyph - edge, edge, PP_UI_BRASS);
+			}
+		}
+		else if (item->type == MTYPE_SPINCONTROL)
+		{
+			const menulist_s *list = (const menulist_s *)item;
+
+			value = list->itemnames ? list->itemnames[list->curvalue] : NULL;
+		}
+		else if (item->compact_value)
+		{
+			value = item->compact_value(item);
+		}
+		if (value)
+		{
+			Page_Text(at, text, glyph, columns, value, true);
+		}
+		/* Left and right change it, or a press opens it. */
+		if (selected && value && item->type == MTYPE_SPINCONTROL)
+		{
+			Page_Text(at - 2 * glyph, text, glyph, 1, "<", true);
+			Page_Text(at + (Q_min(columns, (int)strlen(value)) + 1) * glyph, text, glyph, 1, ">", true);
+		}
+		else if (item->type == MTYPE_ACTION && !strchr("[(-", *name)) /* not the maps to tick */
+		{
+			Page_Text(x + width - 2 * glyph, text, glyph, 1, ">", selected);
+		}
+	}
+	if (current && current->statusbar)
+	{
+		Page_Text(x + (int)(10 * unit), y + glyph, tiny, width / tiny - 2, current->statusbar, true);
+	}
 	M_Popup();
 }
 
@@ -6176,9 +6074,9 @@ StartServer_MenuInit(void)
 	s_coop_maxclients_field.cursor = strlen(s_coop_maxclients_field.buffer);
 
 	s_hostname_field.generic.type = MTYPE_FIELD;
-	s_hostname_field.generic.name = "hostname";
+	s_hostname_field.generic.name = "server name";
 	s_hostname_field.length = MAX_INFO_VALUE;
-	s_hostname_field.visible_length = 12;
+	s_hostname_field.visible_length = 15; /* "Plastic Platoon" */
 	Q_strlcpy(s_hostname_field.buffer, Cvar_VariableString("hostname"),
 		sizeof(s_hostname_field.buffer));
 	s_hostname_field.cursor = strlen(s_hostname_field.buffer);
@@ -6943,6 +6841,18 @@ AddressBook_SaveField(const menufield_s *field)
 }
 
 #include "address_keyboard.inc"
+
+static void
+Play_PromptPassword(void)
+{
+	Keyboard_Open("Password", "", 32, KB_TEXT, true, Play_PasswordGiven);
+	if (!Keyboard_Wanted(0))
+	{
+		/* Typed on real keys, so Enter has to mean done. */
+		keyboard.cursor = KB_ACTION_ROW * KB_COLS + KB_SAVE * Keyboard_Span(KB_ACTION_ROW);
+	}
+}
+
 #include "rules_editor.inc"
 
 static void
@@ -7071,7 +6981,7 @@ static strlist_t s_directory;
 
 static int rate_tbl[] = {2500, 3200, 5000, 10000, 25000, 0};
 static const char *rate_names[] = {"28.8 Modem", "33.6 Modem", "Single ISDN",
-								   "Dual ISDN/Cable", "T1/LAN", "User defined", 0 };
+								   "Dual ISDN/Cable", "T1/LAN", "Custom", 0 };
 
 static void
 DownloadOptionsFunc(void *self)
@@ -7770,7 +7680,6 @@ PlayerConfig_GetDefaultSelection(int *mdlindex, int *imgindex)
 static qboolean
 PlayerConfig_MenuInit(void)
 {
-	extern cvar_t *name;
 	int mdlindex = 0;
 	int imgindex = 0;
 	int i;
@@ -7792,9 +7701,9 @@ PlayerConfig_MenuInit(void)
 	s_player_name_field.generic.callback = 0;
 	s_player_name_field.generic.x = 0;
 	s_player_name_field.generic.y = 0;
-	s_player_name_field.length = 20;
-	s_player_name_field.visible_length = 20;
-	Q_strlcpy(s_player_name_field.buffer, name->string,
+	s_player_name_field.length = PLAYER_NAME_SIZE;
+	s_player_name_field.visible_length = PLAYER_NAME_SIZE;
+	Q_strlcpy(s_player_name_field.buffer, PlayerName_Shown(),
 		sizeof(s_player_name_field.buffer));
 	s_player_name_field.cursor = strlen(s_player_name_field.buffer);
 
@@ -7890,6 +7799,8 @@ PlayerConfig_MenuInit(void)
 		s_player_voice_box.generic.statusbar = "Soldier pain sounds. Auto follows your player slot.";
 		s_player_voice_box.curvalue = PP_VoiceChoice(Cvar_VariableString("pp_voice"));
 		s_player_voice_box.itemnames = voice_names;
+		/* The wide page plays each voice as it is chosen. It has no row for that. */
+		s_player_voice_box.generic.callback = Menu_IsCompact() ? NULL : PlayerConfig_PreviewVoice;
 		Menu_AddItem(&s_player_config_menu, &s_player_voice_box);
 
 		s_player_preview_voice.generic.type = MTYPE_ACTION;
@@ -7898,7 +7809,7 @@ PlayerConfig_MenuInit(void)
 		s_player_preview_voice.generic.x = -24 * scale;
 		s_player_preview_voice.generic.y = 146;
 		s_player_preview_voice.generic.callback = PlayerConfig_PreviewVoice;
-		Menu_AddItem(&s_player_config_menu, &s_player_preview_voice);
+		if (Menu_IsCompact()) Menu_AddItem(&s_player_config_menu, &s_player_preview_voice);
 	}
 
 	if (!Menu_IsCompact()) Menu_AddItem(&s_player_config_menu, &s_player_rate_title);
@@ -7957,11 +7868,103 @@ PlayerConfig_LoadPreviewBody(entity_t *body, clientinfo_t *preview,
 	}
 }
 
+/* The rows on the left. Returns the unit of the page and where the preview goes. */
+static float
+PlayerConfig_DrawRows(int *px, int *py, int *pwidth, int *pheight)
+{
+	menuframework_s *menu = &s_player_config_menu;
+	const struct { const void *item; const char *name; const char *const *values; int value; } rows[] = {
+		{&s_player_name_field, "NAME", NULL, 0},
+		{&s_player_model_box, "MODEL", s_player_model_box.itemnames, s_player_model_box.curvalue},
+		{&s_player_skin_box, "UNIFORM", s_player_skin_box.itemnames, s_player_skin_box.curvalue},
+		{&s_player_team_box, "TEAM", s_player_team_box.itemnames, s_player_team_box.curvalue},
+		{&s_player_voice_box, "VOICE", s_player_voice_box.itemnames, s_player_voice_box.curvalue},
+		{&s_player_rate_box, "CONNECTION", s_player_rate_box.itemnames, s_player_rate_box.curvalue},
+		{&s_player_download_action, "DOWNLOADS", NULL, 0}
+	};
+	float unit = Page_Unit(448, 212);
+	int glyph = (int)(8 * unit), edge = Q_max(1, (int)unit), step = (int)(26 * unit);
+	int width = Q_min((int)(410 * unit), viddef.width - 8), wide = width - (int)(144 * unit);
+	int x = Page_Left(width), count = 0;
+
+	for (int i = 0; i < menu->nitems; ++i)
+	{
+		for (int j = 0; j < ARRLEN(rows); ++j)
+		{
+			count += menu->items[i] == rows[j].item;
+		}
+	}
+	int head = (int)(30 * unit);
+	int y = Q_max(2, (viddef.height - head - count * step) / 2);
+
+	Page_Text(x, y, (int)(12 * unit), 12, "YOUR SOLDIER", true);
+	Draw_Fill(x, y + (int)(20 * unit), width, edge, PP_UI_BRASS);
+	y += head;
+	*px = x + width - (int)(136 * unit);
+	*py = y;
+	*pwidth = (int)(136 * unit);
+	*pheight = count * step - 2 * edge;
+
+	for (int i = 0; i < menu->nitems; ++i)
+	{
+		for (int j = 0; j < ARRLEN(rows); ++j)
+		{
+			int text = y + (int)(8 * unit), at = x + (int)(114 * unit);
+			int columns = (x + wide - at) / glyph - 1;
+			qboolean selected = menu->cursor == i;
+
+			if (menu->items[i] != rows[j].item)
+			{
+				continue;
+			}
+			Page_Row(menu, i, x, y, wide, step - 2 * edge, 2 * edge);
+			Page_Text(x + (int)(10 * unit), text, glyph, 12, rows[j].name, false);
+			if (rows[j].item == &s_player_name_field)
+			{
+				const menufield_s *field = &s_player_name_field;
+
+				Page_Text(at, text, glyph, columns, field->buffer, true);
+				if (selected && ((Sys_Milliseconds() / 250) & 1))
+				{
+					Draw_Fill(at + field->cursor * glyph, text + glyph, glyph - edge, edge, PP_UI_BRASS);
+				}
+			}
+			else if (rows[j].values && rows[j].values[rows[j].value])
+			{
+				const char *value = rows[j].values[rows[j].value];
+
+				/* Left and right change it, so say so where they do. */
+				Page_Text(at, text, glyph, columns, value, true);
+				if (selected)
+				{
+					Page_Text(at - 2 * glyph, text, glyph, 1, "<", true);
+					Page_Text(at + (Q_min(columns, (int)strlen(value)) + 1) * glyph, text, glyph, 1, ">", true);
+				}
+			}
+			if (rows[j].item == &s_player_team_box || rows[j].item == &s_player_voice_box ||
+				rows[j].item == &s_player_download_action)
+			{
+				const char *when = rows[j].item == &s_player_team_box ? "IN TEAM MATCHES" :
+					rows[j].item == &s_player_voice_box ? "WHEN HIT" : "MAPS, MODELS, SOUNDS  >";
+				int tiny = Q_max(8, (int)(16 * unit / 3));
+
+				Page_Text(x + wide - (int)(10 * unit) - (int)strlen(when) * tiny, text + (glyph - tiny) / 2,
+					tiny, 24, when, false);
+			}
+			y += step;
+		}
+	}
+	if (menu->statusbar)
+	{
+		Menu_DrawStatusBar(menu->statusbar);
+	}
+	return unit;
+}
+
 static void
 PlayerConfig_MenuDraw(void)
 {
 	refdef_t refdef;
-	float scale = SCR_GetMenuScale();
 
 	if (Menu_IsCompact())
 	{
@@ -7988,13 +7991,21 @@ PlayerConfig_MenuDraw(void)
 		return;
 	}
 
+	int x, y, width, height;
+	float unit;
+
+	s_player_config_menu.title = "YOUR SOLDIER";
+	unit = PlayerConfig_DrawRows(&x, &y, &width, &height);
+	Draw_Fill(x, y, width, height, PP_UI_EDGE);
+	int edge = Q_max(1, (int)unit), corner = (int)(17 * unit);
+
 	memset(&refdef, 0, sizeof(refdef));
 
-	refdef.x = viddef.width / 2;
-	refdef.y = viddef.height / 2 - 72 * scale;
-	refdef.width = 144 * scale;
-	refdef.height = 168 * scale;
-	refdef.fov_x = 40;
+	refdef.x = x + edge;
+	refdef.y = y + edge;
+	refdef.width = width - 2 * edge;
+	refdef.height = height - 2 * edge;
+	refdef.fov_x = 40; /* room for the raised hand */
 	refdef.fov_y = CalcFov(refdef.fov_x, (float)refdef.width, (float)refdef.height);
 	refdef.time = cls.realtime * 0.001f;
 
@@ -8065,22 +8076,14 @@ PlayerConfig_MenuDraw(void)
 		refdef.lightstyles = 0;
 		refdef.rdflags = RDF_NOWORLDMODEL;
 
-		Com_sprintf(scratch, sizeof(scratch), "/players/%s/%s_i.pcx", mdlname,
-			imgname);
-
-		// icon bitmap to draw
-		s_player_icon_bitmap.generic.name = scratch;
-
-		s_player_config_menu.title = "YOUR SOLDIER";
-		Menu_Draw(&s_player_config_menu);
-
-		M_DrawTextBox(((int)(refdef.x) * (320.0F / viddef.width) - 8),
-					  (int)((viddef.height / 2) * (240.0F / viddef.height) - 77),
-					  refdef.width / (8 * scale), refdef.height / (8 * scale));
-		refdef.height += 4 * scale;
-
 		R_RenderFrame(&refdef);
 	}
+	else
+	{
+		Draw_Fill(refdef.x, refdef.y, refdef.width, refdef.height, PP_UI_SURFACE);
+	}
+	Draw_Fill(x + 2 * corner / 5, y + 2 * corner / 5, corner, edge, PP_UI_BRASS);
+	Draw_Fill(x + width - corner - 2 * corner / 5, y + height - 2 * corner / 5 - edge, corner, edge, PP_UI_BRASS);
 }
 
 static const char *
@@ -8088,19 +8091,17 @@ PlayerConfig_MenuKey(int key)
 {
 	if (Key_GetMenuKey(key) == K_ESCAPE)
 	{
-		const char* name = NULL;
 		char skin[MAX_QPATH];
 		char* mdl = NULL;
 		char* img = NULL;
 
-		name = s_player_name_field.buffer;
 		mdl = s_modelname.data[s_player_model_box.curvalue];
 		img = s_skinnames[s_player_model_box.curvalue].data[s_player_skin_box.curvalue];
 
 		Com_sprintf(skin, MAX_QPATH, "%s/%s", mdl, img);
 
 		// set <name> and <model dir>/<skin>
-		Cvar_Set("name", name);
+		PlayerName_Choose(s_player_name_field.buffer);
 		Cvar_Set("skin", skin);
 		if (M_IsGame(BASEDIRNAME))
 		{
@@ -8201,6 +8202,9 @@ void
 M_Init(void)
 {
 	Cvar_Get("sv_ruleset", "standard", CVAR_ARCHIVE);
+	Cvar_Get("name_chosen", "0", CVAR_ARCHIVE);
+	Cvar_Get("cl_last_server", "", CVAR_ARCHIVE);
+	Cvar_Get("cl_last_server_name", "", CVAR_ARCHIVE);
 	Cmd_AddCommand("playermodels", ListModels_f);
 
 	Cmd_AddCommand("menu_main", M_Menu_Main_f);
@@ -8287,7 +8291,9 @@ M_UsesPointer(void)
 	return cls.key_dest == key_menu && (m_active.draw == M_Main_Draw ||
 		m_active.draw == Multiplayer_MenuDraw || m_active.draw == StartServer_MenuDraw ||
 		m_active.draw == Playlist_Draw || m_active.draw == DMOptions_MenuDraw ||
-		m_active.draw == RulesEditor_Draw ||
+		m_active.draw == RulesEditor_Draw || m_active.draw == NameCard_Draw ||
+		m_active.draw == Joining_Draw || m_active.draw == FindGame_Draw ||
+		m_active.draw == PlayerConfig_MenuDraw ||
 		m_active.draw == Keyboard_Draw);
 }
 
@@ -8365,7 +8371,7 @@ M_Draw(void)
 	{
 		Draw_Fill(0, 0, viddef.width, viddef.height, 0);
 	}
-	else if (cls.state == ca_disconnected)
+	else if (cls.state == ca_disconnected || cls.state == ca_connecting || M_IsJoining())
 	{
 		M_DrawMenuBackground();
 		if (m_active.draw != M_Main_Draw && !Menu_IsCompact())

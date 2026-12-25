@@ -864,6 +864,7 @@ int SV_HostBotLimit(void);
 void SV_Shutdown(char *finalmsg, qboolean reconnect);
 qboolean SV_SaveGame(const char *dir);
 qboolean SV_CoopSaveInfo(const char *slot, char *title, size_t title_size, int local_players);
+qboolean SV_NewestSoloSave(char *slot, size_t slot_size, char *title, size_t title_size);
 void SV_Frame(int usec);
 qboolean SV_FrameDue(int usec);
 
@@ -881,6 +882,11 @@ char *Sys_GetHomeDir(void);
 void Sys_Remove(const char *path);
 int Sys_Rename(const char *from, const char *to);
 qboolean Sys_RandomBytes(void *buffer, size_t size);
+#ifndef DEDICATED_ONLY
+/* Which of this computer's names for the person at the keyboard to read. */
+typedef enum { USERNAME_FULL, USERNAME_LOGIN, USERNAME_COUNT } username_t;
+qboolean Sys_GetUserName(username_t kind, char *name, size_t size);
+#endif
 void Sys_RemoveDir(const char *path);
 long long Sys_Microseconds(void);
 void Sys_Nanosleep(int);

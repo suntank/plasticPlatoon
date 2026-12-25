@@ -425,6 +425,19 @@ CL_ClearState(void)
 	SZ_Clear(&cls.netchan.message);
 }
 
+static int ping_time = -10000;
+
+/*
+ * Asks from the console, with the answers printed there
+ */
+static void
+CL_PingServers_f(void)
+{
+	Com_Printf("Looking for servers...\n");
+	ping_time = cls.realtime;
+	M_AskForGames();
+}
+
 /*
  * Handle a reply from a ping
  */
@@ -435,7 +448,10 @@ CL_ParseStatusMessage(void)
 
 	s = MSG_ReadString(&net_message);
 
-	Com_Printf("%s\n", s);
+	if (cls.realtime - ping_time < 5000)
+	{
+		Com_Printf("%s: %s\n", NET_AdrToString(net_from), s);
+	}
 	M_AddToServerList(net_from, s);
 }
 
@@ -955,6 +971,7 @@ CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, 
 	if (renderframe)
 	{
 		VID_CheckChanges();
+		M_Frame();
 		CL_PredictMovement();
 		SS_PredictLocalViews();
 

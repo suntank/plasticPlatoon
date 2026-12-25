@@ -24,6 +24,8 @@
  * =======================================================================
  */
 
+#include <sys/stat.h>
+
 #include "header/server.h"
 
 void CM_ReadPortalState(fileHandle_t f);
@@ -64,6 +66,84 @@ SV_CoopSeatRecord(const char *name)
 	}
 	int seat = name[prefix] - '1';
 	return seat >= 0 && seat < COOP_MAX_PLAYERS ? seat : -1;
+}
+
+/* When a solo campaign save was written, 0 if there is none in this slot. */
+static double
+SV_SoloSaveTime(const char *slot, char comment[32])
+{
+	char path[MAX_OSPATH], mapcmd[MAX_SAVE_TOKEN_CHARS];
+	char alternate[MAX_QPATH + 10];
+	char name[LATCH_CVAR_SAVELENGTH], value[128];
+	double written = 0;
+
+	if (!SV_ValidSaveSlot(slot))
+	{
+		return 0;
+	}
+	Com_sprintf(path, sizeof(path), "%s/save/%s/server.ssv", FS_Gamedir(),
+		SV_PublishedSaveSlot(slot, alternate));
+	FILE *f = Q_fopen(path, "rb");
+	if (!f)
+	{
+		return 0;
+	}
+	if (fread(comment, 32, 1, f) == 1 && fread(mapcmd, sizeof(mapcmd), 1, f) == 1 && mapcmd[0])
+	{
+#ifdef _WIN32
+		struct _stat64 info;
+		written = _fstat64(_fileno(f), &info) ? 1 : (double)info.st_mtime;
+#else
+		struct stat info;
+		written = fstat(fileno(f), &info) ? 1 : (double)info.st_mtime;
+#endif
+	}
+	comment[31] = '\0';
+	while (written && fread(name, sizeof(name), 1, f) == 1 && fread(value, sizeof(value), 1, f) == 1)
+	{
+		name[sizeof(name) - 1] = value[sizeof(value) - 1] = '\0';
+		if ((!strcmp(name, "coop") || !strcmp(name, "deathmatch")) && strtod(value, NULL))
+		{
+			written = 0;
+		}
+	}
+	fclose(f);
+	return written;
+}
+
+/* Where someone who plays the campaign alone stopped last. */
+qboolean
+SV_NewestSoloSave(char *slot, size_t slot_size, char *title, size_t title_size)
+{
+	char pattern[MAX_OSPATH], comment[32];
+	double newest = 0;
+	int count = 0;
+
+	Com_sprintf(pattern, sizeof(pattern), "%s/save/*", FS_Gamedir());
+	char **saves = FS_ListFiles(pattern, &count, SFF_SUBDIR, 0);
+	for (int i = 0; saves && saves[i]; ++i)
+	{
+		char *name = strrchr(saves[i], '/') + 1;
+		char *extension = strchr(name, '.');
+
+		if (extension && !strcmp(extension, ".previous"))
+		{
+			*extension = '\0';
+		}
+		if (!strcmp(name, "current"))
+		{
+			continue; /* The working copy. It has no name and no end. */
+		}
+		double written = SV_SoloSaveTime(name, comment);
+		if (written > newest)
+		{
+			newest = written;
+			Q_strlcpy(slot, name, slot_size);
+			Q_strlcpy(title, comment, title_size);
+		}
+	}
+	FS_FreeList(saves, count);
+	return newest > 0;
 }
 
 qboolean

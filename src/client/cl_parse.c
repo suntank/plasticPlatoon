@@ -1637,6 +1637,7 @@ CL_ParseServerMessage(void)
 				break;
 
 			case svc_disconnect:
+				M_ConnectionLost();
 				Com_Error(ERR_DISCONNECT, "Server disconnected\n");
 				return;
 
