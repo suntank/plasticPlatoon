@@ -141,18 +141,43 @@ CL_CoopPlayerId(void)
 	return id->string;
 }
 
+/* What this computer keeps about its player on one host. */
+static void
+CL_ProfilePath(netadr_t adr, const char *extension, char *path, int size)
+{
+	char host[33];
+	int length = adr.type == NA_IP ? 4 : 16;
+
+	for (int i = 0; i < length; ++i)
+		Com_sprintf(host + i * 2, 3, "%02x", adr.ip[i]);
+	Com_sprintf(path, size, "%s/dm_profiles/%s.%s", FS_Gamedir(), host, extension);
+}
+
+qboolean
+CL_KnowsPlayerId(netadr_t adr)
+{
+	char path[MAX_OSPATH + 64];
+	FILE *file;
+
+	CL_ProfilePath(adr, "id", path, sizeof(path));
+	file = fopen(path, "rb");
+	if (file)
+	{
+		fclose(file);
+	}
+	return file != NULL;
+}
+
 /* A separate, random guest ID per destination host. Different ports on
  * that host share it. Keep it out of userinfo and unrelated servers. */
 static const char *
 CL_DMPlayerId(netadr_t adr)
 {
-	char host[33], path[MAX_OSPATH + 64];
+	char path[MAX_OSPATH + 64];
 	static char id[33];
 	byte random[16];
-	int length = adr.type == NA_IP ? 4 : 16;
-	for (int i = 0; i < length; ++i)
-		Com_sprintf(host + i * 2, 3, "%02x", adr.ip[i]);
-	Com_sprintf(path, sizeof(path), "%s/dm_profiles/%s.id", FS_Gamedir(), host);
+
+	CL_ProfilePath(adr, "id", path, sizeof(path));
 	FILE *file = fopen(path, "rb");
 	if (file)
 	{
@@ -210,6 +235,10 @@ CL_SendConnectPacket(const netadr_t *challenge_address, const char *profile)
 
 	port = Cvar_VariableValue("qport");
 
+	if (adr.type != NA_LOOPBACK && !SS_IsSessionActive())
+	{
+		M_NameForServer();
+	}
 	userinfo_modified = false;
 	cl_expected_server_adr = adr;
 
@@ -591,73 +620,6 @@ CL_Reconnect_f(void)
 	}
 }
 
-void
-CL_PingServers_f(void)
-{
-	int i;
-	netadr_t adr;
-	char name[32];
-	const char *adrstring;
-	cvar_t *noudp;
-	cvar_t *noipx;
-
-	memset(&adr, 0, sizeof(adr));
-	NET_Config(true);  /* allow remote but do we even need lokal pings? */
-
-	/* send a broadcast packet */
-	Com_Printf("pinging broadcast...\n");
-
-	noudp = Cvar_Get("noudp", "0", CVAR_NOSET);
-
-	if (!noudp->value)
-	{
-		adr.type = NA_BROADCAST;
-		adr.port = BigShort(PORT_SERVER);
-		Netchan_OutOfBandPrint(NS_CLIENT, adr, va("info %i", PROTOCOL_VERSION));
-
-		Com_Printf("pinging multicast...\n");
-		adr.type = NA_MULTICAST6;
-		adr.port = BigShort(PORT_SERVER);
-		Netchan_OutOfBandPrint(NS_CLIENT, adr, va("info %i", PROTOCOL_VERSION));
-	}
-
-	noipx = Cvar_Get("noipx", "0", CVAR_NOSET);
-
-	if (!noipx->value)
-	{
-		adr.type = NA_BROADCAST_IPX;
-		adr.port = BigShort(PORT_SERVER);
-		Netchan_OutOfBandPrint(NS_CLIENT, adr, va("info %i", PROTOCOL_VERSION));
-	}
-
-	/* send a packet to each address book entry */
-	for (i = 0; i < 16; i++)
-	{
-		Com_sprintf(name, sizeof(name), "adr%i", i);
-		adrstring = Cvar_VariableString(name);
-
-		if (!adrstring || !adrstring[0])
-		{
-			continue;
-		}
-
-		Com_Printf("pinging %s...\n", adrstring);
-
-		if (!NET_StringToAdr(adrstring, &adr))
-		{
-			Com_Printf("Bad address: %s\n", adrstring);
-			continue;
-		}
-
-		if (!adr.port)
-		{
-			adr.port = BigShort(PORT_SERVER);
-		}
-
-		Netchan_OutOfBandPrint(NS_CLIENT, adr, va("info %i", PROTOCOL_VERSION));
-	}
-}
-
 /*
  * Responses to broadcasts, etc
  */
@@ -676,7 +638,8 @@ CL_ConnectionlessPacket(void)
 
 	c = Cmd_Argv(0);
 
-	Com_Printf("%s: %s\n", NET_AdrToString(net_from), c);
+	/* The first screen asks for games all the time. */
+	Com_DPrintf("%s: %s\n", NET_AdrToString(net_from), c);
 
 	/* server connection */
 	if (!strcmp(c, "client_connect"))
@@ -790,6 +753,13 @@ CL_ConnectionlessPacket(void)
 	{
 		s = MSG_ReadString(&net_message);
 		Com_Printf("%s", s);
+		if (cls.state == ca_connecting && NET_CompareAdr(net_from, cl_expected_server_adr) &&
+			M_JoinAnswer(s))
+		{
+			/* The reason stays on the page. Asking again brings the same. */
+			cls.state = ca_disconnected;
+			cls.connect_time = 0;
+		}
 		return;
 	}
 
@@ -875,6 +845,7 @@ CL_ReadPackets(void)
 		{
 			Com_Printf("\nServer connection timed out.\n");
 			CL_Disconnect();
+			M_ConnectionLost();
 			return;
 		}
 	}

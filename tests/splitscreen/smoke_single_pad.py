@@ -61,7 +61,9 @@ def main():
     def open_coop():
         for _ in range(4):
             button(14)  # Deathmatch -> Hill -> Survival -> Zombies -> Co-op.
-        button(12); button(12); button(12); button(0)  # Match settings -> New Game.
+        for _ in range(6):
+            button(12)  # Difficulty, friendly fire, rescue settings, New Game.
+        button(0)
 
     # Navigate exclusively with the physical pad into a two-player lobby.
     button(12); button(0)  # Main -> Multiplayer.
