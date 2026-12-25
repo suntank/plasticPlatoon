@@ -1122,6 +1122,7 @@ SP_worldspawn(edict_t *ent)
 	if (deathmatch->value)
 	{
 		gi.configstring(CS_STATUSBAR, dm_statusbar);
+		DM_PublishGoal(true);
 	}
 	else
 	{

@@ -419,6 +419,7 @@ CheckDMRules(void)
 	}
 
 	DM_ModeFrame();
+	DM_PublishGoal(false);
 
 	if (DM_TimeLimitHit())
 	{
