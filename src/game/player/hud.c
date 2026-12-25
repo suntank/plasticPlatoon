@@ -293,6 +293,127 @@ BeginIntermission(edict_t *targ)
 	}
 }
 
+/* Everyone who plays, best score first. */
+static int
+DM_SortScores(int *sorted)
+{
+	int total = 0;
+
+	for (int i = 0; i < game.maxclients; i++)
+	{
+		int place = total;
+
+		if (!g_edicts[i + 1].inuse || game.clients[i].resp.spectator)
+		{
+			continue;
+		}
+		while (place > 0 && game.clients[i].resp.score > game.clients[sorted[place - 1]].resp.score)
+		{
+			sorted[place] = sorted[place - 1];
+			place--;
+		}
+		sorted[place] = i;
+		total++;
+	}
+	return total;
+}
+
+/* Comments behind the positioned words are for newer clients. A cut one
+ * would show half a table, so each goes in whole or not at all. */
+qboolean
+DM_AppendLayout(char *layout, size_t size, const char *text)
+{
+	if (strlen(layout) + strlen(text) >= size)
+	{
+		return false;
+	}
+	Q_strlcat(layout, text, size);
+	return true;
+}
+
+/* The best rows, and always the viewer: below the last row they take its place. */
+void
+DM_AppendTable(char *layout, size_t size, const edict_t *viewer, int rows)
+{
+	char table[1024];
+	int sorted[MAX_CLIENTS];
+	int total = DM_SortScores(sorted), rank = 0, above = 0;
+
+	rows = Q_min(rows, total);
+	if (rows < 1)
+	{
+		return;
+	}
+	Com_sprintf(table, sizeof(table), DM_TABLE_LAYOUT "%d", rows);
+	for (int i = 0; i < total; i++)
+	{
+		const gclient_t *cl = &game.clients[sorted[i]];
+
+		if (!i || cl->resp.score != above)
+		{
+			rank = i + 1;
+		}
+		above = cl->resp.score;
+		if (i >= rows - 1)
+		{
+			qboolean theirs = false;
+
+			/* The last row waits for the viewer, if they are still to come. */
+			for (int j = i + 1; j < total; j++)
+			{
+				theirs |= &g_edicts[sorted[j] + 1] == viewer;
+			}
+			if (theirs)
+			{
+				continue;
+			}
+		}
+		Q_strlcat(table, va(" %d %d %d %d %d %d", rank, sorted[i], cl->resp.score,
+			cl->deathmatch_round.stats[DM_FRAGS], cl->deathmatch_round.stats[DM_DEATHS],
+			DM_IsTeamMatch() ? (int)DM_PlayerTeam(&g_edicts[sorted[i] + 1]) : 0), sizeof(table));
+		if (i >= rows - 1)
+		{
+			break;
+		}
+	}
+	Q_strlcat(table, "\n", sizeof(table));
+	DM_AppendLayout(layout, size, table);
+}
+
+/* What the dead read. Not in gclient_t, which savegames hold byte by byte. */
+static struct
+{
+	int killer;
+	char deed[40], how[48];
+} death_words[MAX_CLIENTS];
+
+/* With a killer the deed starts with their name. */
+void
+DM_SetDeathWords(const edict_t *self, const edict_t *killer, const char *deed, const char *how)
+{
+	int i = (int)(self - g_edicts) - 1;
+	char name[16] = "";
+
+	if (killer)
+	{
+		DM_CopyAwardName(name, sizeof(name), killer->client->pers.netname);
+	}
+	death_words[i].killer = killer ? (int)(killer - g_edicts) - 1 : -1;
+	Com_sprintf(death_words[i].deed, sizeof(death_words[i].deed), "%s%s%s", name, name[0] ? " " : "", deed);
+	Q_strlcpy(death_words[i].how, how, sizeof(death_words[i].how));
+}
+
+static void
+DM_AppendDeath(char *layout, size_t size, const edict_t *self)
+{
+	int i = (int)(self - g_edicts) - 1;
+	int wait = dm_match_mode == MATCH_SURVIVAL ? -1 :
+		Q_max(0, (int)ceilf(self->client->respawn_time - level.time));
+
+	DM_AppendLayout(layout, size, va(DM_DEATH_LAYOUT "%d %d \"%s\" \"%s\"\n",
+		death_words[i].killer, wait, death_words[i].deed, death_words[i].how));
+}
+
 void
 DeathmatchScoreboardMessage(edict_t *ent, edict_t *killer)
 {
@@ -301,7 +422,6 @@ DeathmatchScoreboardMessage(edict_t *ent, edict_t *killer)
 	size_t stringlength;
 	int i;
 	int sorted[MAX_CLIENTS];
-	int sortedscores[MAX_CLIENTS];
 	int total;
 
 	if (!ent) /* killer can be NULL */
@@ -309,41 +429,7 @@ DeathmatchScoreboardMessage(edict_t *ent, edict_t *killer)
 		return;
 	}
 
-	/* sort the clients by score */
-	total = 0;
-
-	for (i = 0; i < game.maxclients; i++)
-	{
-		int k, j, score;
-		edict_t *cl_ent;
-
-		cl_ent = g_edicts + 1 + i;
-
-		if (!cl_ent->inuse || game.clients[i].resp.spectator)
-		{
-			continue;
-		}
-
-		score = game.clients[i].resp.score;
-
-		for (j = 0; j < total; j++)
-		{
-			if (score > sortedscores[j])
-			{
-				break;
-			}
-		}
-
-		for (k = total; k > j; k--)
-		{
-			sorted[k] = sorted[k - 1];
-			sortedscores[k] = sortedscores[k - 1];
-		}
-
-		sorted[j] = i;
-		sortedscores[j] = score;
-		total++;
-	}
+	total = DM_SortScores(sorted);
 
 	/* print level name and exit rules */
 	string[0] = 0;
@@ -413,6 +499,15 @@ DeathmatchScoreboardMessage(edict_t *ent, edict_t *killer)
 
 		strcpy(string + stringlength, entry);
 		stringlength += j;
+	}
+
+	if (deathmatch->value)
+	{
+		if (ent->health <= 0 && !ent->client->resp.spectator)
+		{
+			DM_AppendDeath(string, 1024, ent);
+		}
+		DM_AppendTable(string, 1024, ent, DM_TABLE_ROWS);
 	}
 
 	gi.WriteByte(svc_layout);
@@ -567,7 +662,7 @@ G_StrikeSight(edict_t *ent)
 }
 
 static void
-G_SetTeamScores(short *stats)
+G_SetTeamScores(const edict_t *ent, short *stats)
 {
 	if (DM_IsTeamMatch())
 	{
@@ -577,7 +672,18 @@ G_SetTeamScores(short *stats)
 	}
 	else
 	{
-		stats[STAT_TEAM_GREEN_SCORE] = stats[STAT_TEAM_RED_SCORE] = 0;
+		int best = -1;
+
+		for (int i = 0; deathmatch->value && i < game.maxclients; i++)
+		{
+			if (g_edicts[i + 1].inuse && &g_edicts[i + 1] != ent && !game.clients[i].resp.spectator &&
+				(best < 0 || game.clients[i].resp.score > game.clients[best].resp.score))
+			{
+				best = i;
+			}
+		}
+		stats[STAT_RIVAL_SCORE] = best < 0 ? 0 : Q_clamp(game.clients[best].resp.score, -32768, 32767);
+		stats[STAT_RIVAL_PLAYER] = best + 1;
 	}
 }
 
@@ -829,7 +935,7 @@ G_SetStats(edict_t *ent)
 
 	/* frags */
 	ent->client->ps.stats[STAT_FRAGS] = ent->client->resp.score;
-	G_SetTeamScores(stats);
+	G_SetTeamScores(ent, stats);
 	DM_ModeStats(ent);
 	if (!deathmatch->value)
 	{
@@ -980,7 +1086,7 @@ G_SetSpectatorStats(edict_t *ent)
 
 	/* layouts are independant in spectator */
 	cl->ps.stats[STAT_LAYOUTS] = deathmatch->value ? LAYOUT_DEATHMATCH : 0;
-	G_SetTeamScores(cl->ps.stats);
+	G_SetTeamScores(ent, cl->ps.stats);
 	if (deathmatch->value)
 	{
 		cl->ps.stats[STAT_AIMASSIST_FLAGS] = 0;

@@ -309,6 +309,7 @@ ClientObituary(edict_t *self, edict_t *inflictor,
 	int mod;
 	char *message;
 	const char *message2;
+	const char *deed = "YOU ARE DOWN";
 	qboolean ff;
 
 	if (!self || !inflictor)
@@ -335,9 +336,11 @@ ClientObituary(edict_t *self, edict_t *inflictor,
 				break;
 			case MOD_FALLING:
 				message = "cratered";
+				deed = "YOU FELL TOO FAR";
 				break;
 			case MOD_CRUSH:
 				message = "was squished";
+				deed = "YOU GOT SQUASHED";
 				break;
 			case MOD_RUN_OVER:
 				if (!attacker || !attacker->client)
@@ -345,12 +348,15 @@ ClientObituary(edict_t *self, edict_t *inflictor,
 				break;
 			case MOD_WATER:
 				message = "sank like a rock";
+				deed = "YOU RAN OUT OF AIR";
 				break;
 			case MOD_SLIME:
 				message = "melted";
+				deed = "YOU FELL IN";
 				break;
 			case MOD_LAVA:
 				message = "does a back flip into the lava";
+				deed = "YOU FELL IN";
 				break;
 			case MOD_EXPLOSIVE:
 			case MOD_BARREL:
@@ -382,41 +388,54 @@ ClientObituary(edict_t *self, edict_t *inflictor,
 
 		if (attacker == self)
 		{
+			if (mod != MOD_SUICIDE)
+			{
+				deed = "YOU GOT YOURSELF";
+			}
 			switch (mod)
 			{
 				case MOD_HELD_GRENADE:
 					message = "held a Hand Grenade too long";
+					message2 = "Hand Grenade";
 					break;
 				case MOD_PROX_MINE:
 					message = "triggered their own Proximity Mine";
+					message2 = "Proximity Mine";
 					break;
 				case MOD_MORTAR:
 					message = "hit their own position with the Mortar Cannon";
+					message2 = "Mortar Cannon";
 					break;
 				case MOD_AIR_SUPPORT:
 					message = "ran into their own Air Support strike";
+					message2 = "Air Support strike";
 					break;
 				case MOD_HANDGRENADE:
 				case MOD_HG_SPLASH:
 					message = inflictor->classname && !strcmp(inflictor->classname, "dm_firecracker") ?
 						"stepped on their own M60 Firecracker" : "stepped on their own Hand Grenade";
+					message2 = message + strlen("stepped on their own ");
 					break;
 				case MOD_GRENADE:
 				case MOD_G_SPLASH:
 					message = "got too close to their own Grenade Launcher blast";
+					message2 = "Grenade Launcher";
 					break;
 				case MOD_ROCKET:
 				case MOD_R_SPLASH:
 					message = inflictor->activator ? "was hit by their own vehicle rocket" :
 						"got too close to their own Rocket Launcher blast";
+					message2 = inflictor->activator ? "vehicle rocket" : "Rocket Launcher";
 					break;
 				case MOD_FLAME:
 				case MOD_FLAME_SPLASH:
 				case MOD_BURNING:
 					message = "caught fire from their own M1 Flamethrower";
+					message2 = "M1 Flamethrower";
 					break;
 				case MOD_BFG_BLAST:
 					message = "hit their own position with the Mortar Cannon";
+					message2 = "Mortar Cannon";
 					break;
 				case MOD_TANK_DESTROYED:
 					message = "went down with their tank";
@@ -438,6 +457,7 @@ ClientObituary(edict_t *self, edict_t *inflictor,
 
 			if (deathmatch->value)
 			{
+				DM_SetDeathWords(self, NULL, deed, message2[0] ? va("WITH YOUR OWN %s", message2) : "");
 				DM_ChangeScore(self, -1);
 			}
 
@@ -569,6 +589,22 @@ ClientObituary(edict_t *self, edict_t *inflictor,
 
 				if (deathmatch->value)
 				{
+					const char *weapon = message2[0] ? message2 + strlen("'s ") : "";
+
+					if (ff || (DM_IsTeamMatch() && OnSameTeam(self, attacker)))
+					{
+						weapon = weapon[0] ? va("OOPS, SAME TEAM: %s", weapon) : "OOPS, SAME TEAM";
+					}
+					else switch (mod)
+					{
+						case MOD_RUN_OVER: weapon = "RUN OVER"; break;
+						case MOD_TELEFRAG: weapon = "STANDING IN THE SAME SPOT"; break;
+						case MOD_TANK_DESTROYED: weapon = "IN YOUR TANK"; break;
+						case MOD_JEEP_DESTROYED: weapon = "IN YOUR JEEP"; break;
+						default: weapon = va("WITH THE %s", weapon); break;
+					}
+					DM_SetDeathWords(self, attacker, "GOT YOU", weapon);
+
 					if (ff || (DM_IsTeamMatch() && OnSameTeam(self, attacker)))
 					{
 						DM_ChangeScore(attacker, -1);
@@ -589,6 +625,7 @@ ClientObituary(edict_t *self, edict_t *inflictor,
 
 	if (deathmatch->value)
 	{
+		DM_SetDeathWords(self, NULL, deed, "");
 		DM_ChangeScore(self, -1);
 	}
 }
@@ -772,8 +809,15 @@ player_die(edict_t *self, edict_t *inflictor, edict_t *attacker,
 		DM_RecordDeath(self);
 		MissionLog_Death(self, attacker, meansOfDeath & ~MOD_FRIENDLY_FIRE);
 		MatchLog_Kill(self, attacker, meansOfDeath & ~MOD_FRIENDLY_FIRE);
+		qboolean infected = self->client->deathmatch_round.infected;
 		ClientObituary(self, inflictor, attacker);
 		DM_ModeDeath(self, attacker);
+		if (deathmatch->value && self->client->deathmatch_round.infected && !infected)
+		{
+			qboolean caught = attacker->client && attacker != self && attacker->client->deathmatch_round.infected;
+			DM_SetDeathWords(self, caught ? attacker : NULL, caught ? "CAUGHT YOU" : "YOU ARE DOWN",
+				"YOU ARE A ZOMBIE NOW");
+		}
 		if (deathmatch->value)
 			Brain_Death(self, attacker, meansOfDeath);
 		TossClientWeapon(self);
@@ -783,7 +827,12 @@ player_die(edict_t *self, edict_t *inflictor, edict_t *attacker,
 			if (self->client->respawn_shop)
 				self->client->quartermaster.redraw = true;
 			else
-				Cmd_Help_f(self); /* show scores */
+			{
+				self->client->showinventory = self->client->showhelp = false;
+				self->client->showscores = true;
+				DeathmatchScoreboardMessage(self, self->enemy);
+				gi.unicast(self, true);
+			}
 		}
 
 		/* clear inventory: this is kind of ugly, but
