@@ -207,9 +207,7 @@ UpdateChaseCam(edict_t *ent)
 
 	if (targ->deadflag)
 	{
-		ent->client->ps.viewangles[ROLL] = 40;
-		ent->client->ps.viewangles[PITCH] = -15;
-		ent->client->ps.viewangles[YAW] = targ->client->killer_yaw;
+		P_DeathAngles(targ, ent->client->ps.viewangles);
 	}
 	else
 	{

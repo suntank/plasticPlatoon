@@ -3102,9 +3102,7 @@ ClientThink(edict_t *ent, usercmd_t *ucmd)
 
 		if (ent->deadflag)
 		{
-			client->ps.viewangles[ROLL] = 40;
-			client->ps.viewangles[PITCH] = -15;
-			client->ps.viewangles[YAW] = client->killer_yaw;
+			P_DeathAngles(ent, client->ps.viewangles);
 		}
 		else
 		{

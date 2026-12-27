@@ -2971,6 +2971,15 @@ static void test_zombie_attack_poses(void)
     puts("Zombie cuts, Rage, punches and rock throws match in both views");
 }
 
+static trace_t low_ceiling(vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *pass, int mask)
+{
+    trace_t trace = {.fraction = 5 / 22.0f, .ent = world};
+    VectorCopy(start, trace.endpos);
+    trace.endpos[2] += 5;
+    return trace;
+}
+
+void SV_CalcViewOffset(edict_t *ent);
 static void test_zombie_death_poses(void)
 {
     mode_setup(MATCH_ZOMBIES, false);
@@ -3011,7 +3020,21 @@ static void test_zombie_death_poses(void)
             assert(p->s.frame == next && p->s.modelindex == 255);
             assert((p->s.renderfx & (RF_PP_INFECTED | RF_PP_MONSTER)) == form);
             assert(!p->s.angles[PITCH] && !p->s.angles[ROLL]);
+            /* The dead look at the killer from standing height. */
+            assert(!cl->ps.viewangles[PITCH] && !cl->ps.viewangles[ROLL] && cl->ps.viewangles[YAW] == cl->killer_yaw);
+            assert(cl->ps.viewoffset[2] == 22);
         }
+        /* Not through a ceiling, and in the campaign as before. */
+        trace_t (*open)(vec3_t, vec3_t, vec3_t, vec3_t, edict_t *, int) = gi.trace;
+        gi.trace = low_ceiling;
+        ClientEndServerFrame(p);
+        assert(cl->ps.viewoffset[2] == 5);
+        gi.trace = open;
+        cvar_t coop_game = {.value = 0}, *match = deathmatch;
+        deathmatch = &coop_game;
+        SV_CalcViewOffset(p);
+        assert(cl->ps.viewangles[ROLL] == 40 && cl->ps.viewangles[PITCH] == -15 && cl->ps.viewoffset[2] == p->viewheight);
+        deathmatch = match;
         edict_t *body = &g_edicts[game.maxclients + level.body_que + 1];
         CopyToBodyQue(p);
         assert(body->s.frame == cl->anim_end && body->s.renderfx == p->s.renderfx);

@@ -1801,6 +1801,15 @@ static inline qboolean PP_VehicleExpired(edict_t *vehicle)
 	return vehicle->vehicle_expires > 0 && level.time >= vehicle->vehicle_expires;
 }
 
+/* The dead look towards whoever got them. In a match the head stays level, so
+ * the place and the killer can be made out behind the card. */
+static inline void P_DeathAngles(const edict_t *dead, vec3_t angles)
+{
+	angles[ROLL] = deathmatch->value ? 0 : 40;
+	angles[PITCH] = deathmatch->value ? 0 : -15;
+	angles[YAW] = dead->client->killer_yaw;
+}
+
 /*
  * Uncomment for check that exported functions declarations are same as in
  * implementation. (-Wmissing-prototypes )
