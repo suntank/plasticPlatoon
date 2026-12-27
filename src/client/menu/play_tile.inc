@@ -13,6 +13,17 @@ Page_Unit(float columns, float rows)
 	return Q_max(1, (int)(unit * 8) / 8.0f);
 }
 
+/* On a wide screen the pages start where the first screen does and leave the
+ * painted soldiers in view. */
+static int
+Page_Left(int width)
+{
+	int left = viddef.width / 15;
+
+	return viddef.width * 2 >= viddef.height * 3 && left + width <= viddef.width - left ? left :
+		(viddef.width - width) / 2;
+}
+
 /* Draws at most the given number of characters and returns the pixel width. */
 static int
 Page_Text(int x, int y, int glyph, int columns, const char *text, qboolean bright)
@@ -304,6 +315,50 @@ NameCard_Ask(void (*next)(void))
 	s_name_card.draw = NameCard_Draw;
 	s_name_card.key = NameCard_Key;
 	M_PushMenu(&s_name_card);
+}
+
+/* Rows of a page like Multiplayer: what it is, what it is for, and what is
+ * chosen on the right. */
+static void
+Page_DrawRow(menuframework_s *menu, int index, int x, int y, int width, float unit,
+	const char *title, const char *what, const char *value)
+{
+	int big = Q_max(8, (int)(25 * unit / 3)), tiny = Q_max(8, (int)(20 * unit / 3));
+	int edge = Q_max(1, (int)unit), inset = (int)(10 * unit);
+
+	Page_Row(menu, index, x, y, width, (int)(34 * unit) - 2 * edge, 2 * edge);
+	Page_Text(x + inset, y + (int)(6 * unit), big, 24, title, false);
+	Page_Text(x + inset, y + (int)(19 * unit), tiny, (width - 2 * inset) / tiny, what, true);
+	if (*value)
+	{
+		Page_Text(x + width - inset - (int)strlen(value) * tiny, y + (int)(7 * unit), tiny, 24, value, true);
+	}
+}
+
+static void
+Page_DrawMenu(menuframework_s *menu, void (*words)(const void *item, const char **title,
+	const char **what, char *value, size_t size))
+{
+	float unit = Page_Unit(336, Q_max(212, 34 + 34 * menu->nitems));
+	int width = Q_min((int)(320 * unit), viddef.width - 8), step = (int)(34 * unit);
+	int head = (int)(30 * unit), x = Page_Left(width);
+	int y = Q_max(2, (viddef.height - head - menu->nitems * step) / 2);
+
+	Page_Text(x, y, (int)(12 * unit), 11, menu->title, true);
+	Draw_Fill(x, y + (int)(20 * unit), width, Q_max(1, (int)unit), PP_UI_BRASS);
+	y += head;
+	for (int i = 0; i < menu->nitems; ++i, y += step)
+	{
+		const char *title, *what;
+		char value[24];
+
+		words(menu->items[i], &title, &what, value, sizeof(value));
+		Page_DrawRow(menu, i, x, y, width, unit, title, what, value);
+	}
+	if (menu->statusbar)
+	{
+		Menu_DrawStatusBar(menu->statusbar);
+	}
 }
 
 /*
@@ -1061,6 +1116,30 @@ Joining_Key(int key)
 	return Default_MenuKey(&s_joining_menu, key);
 }
 
+/* A message over the page behind it. */
+static void
+Popup_Draw(const char *text)
+{
+	float unit = Page_Unit(330, 190);
+	int glyph = (int)(8 * unit), edge = Q_max(1, (int)unit);
+	int width = Q_min((int)(320 * unit), viddef.width - 8);
+	int inset = Q_min((int)(20 * unit), width / 16), inner = width - 2 * inset;
+	char lines[8][80];
+	int count = M_CompactWrapLines(text, lines, inner / glyph, 8);
+	int height = (int)((36 + 13 * count) * unit);
+	int x = (viddef.width - width) / 2, y = (viddef.height - height) / 2;
+
+	/* Flushes the queued letters of the page, which would end up on top. */
+	Draw_FadeScreen();
+	Draw_Fill(x, y, width, height, PP_UI_EDGE);
+	Draw_Fill(x + edge, y + edge, width - 2 * edge, height - 2 * edge, PP_UI_SURFACE);
+	Draw_Fill(x + inset, y + (int)(12 * unit), (int)(24 * unit), edge, PP_UI_BRASS);
+	for (int i = 0; i < count; ++i)
+	{
+		Page_Text(x + inset, y + (int)((21 + 13 * i) * unit), glyph, inner / glyph, lines[i], false);
+	}
+}
+
 static void
 Joining_Draw(void)
 {
@@ -1541,7 +1620,7 @@ FindGame_Draw(void)
 	float unit = Page_Unit(336, 200);
 	int glyph = (int)(8 * unit), edge = Q_max(1, (int)unit), tiny = Q_max(8, (int)(16 * unit / 3));
 	int width = Q_min((int)(320 * unit), viddef.width - 8);
-	int x = (viddef.width - width) / 2, buttons = s_find_menu.nitems - find_count;
+	int x = Page_Left(width), buttons = s_find_menu.nitems - find_count;
 	int step = (int)(34 * unit), button = (int)(22 * unit);
 	int head = (int)((find_reason[0] ? 46 : 30) * unit), empty = find_count ? 0 : (int)(32 * unit);
 	int fixed = head + empty + (int)(6 * unit) + buttons * button;

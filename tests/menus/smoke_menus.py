@@ -19,7 +19,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 MENU_SYMBOLS = {
     'main': 's_main', 'game': 's_game_menu', 'loadgame': 's_loadgame_menu',
-    'savegame': 's_savegame_menu', 'joinserver': 's_joinserver_menu',
+    'savegame': 's_savegame_menu', 'joinserver': 's_find_menu',
     'addressbook': 's_addressbook_menu', 'startserver': 's_startserver_menu',
     'dmoptions': 's_dmoptions_menu', 'playerconfig': 's_player_config_menu',
     'downloadoptions': 's_downloadoptions_menu', 'credits': 's_credits',
@@ -93,7 +93,7 @@ def main():
         expectations[label] = menu
 
     capture('startup', 'main', delay=1200)
-    action('key', 'enter')
+    action('open', 'menu_game', delay=250)  # The first row is PLAY, which joins a game.
     action('top', symbols[MENU_SYMBOLS['game']])
     action('key', 'enter')
     action('cmd', 'set joy_advanced 1', delay=4000)

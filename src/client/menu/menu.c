@@ -478,93 +478,6 @@ Default_MenuKey(menuframework_s *m, int key)
 	return sound;
 }
 
-/*
- * Draws one solid graphics character cx and cy are in 320*240
- * coordinates, and will be centered on higher res screens.
- */
-static void
-M_DrawCharacter(int cx, int cy, int num)
-{
-	float scale = SCR_GetMenuScale();
-	Draw_CharScaled(cx + ((int)(viddef.width - 320 * scale) >> 1), cy + ((int)(viddef.height - 240 * scale) >> 1), num, scale);
-}
-
-static void
-M_Print(int x, int y, char *str)
-{
-	int cx, cy;
-	float scale = SCR_GetMenuScale();
-
-	cx = x;
-	cy = y;
-	while (*str)
-	{
-		if (*str == '\n')
-		{
-			cx = x;
-			cy += 8;
-		}
-		else
-		{
-			M_DrawCharacter(cx * scale, cy * scale, (*str) + 128);
-			cx += 8;
-		}
-		str++;
-	}
-}
-
-static void
-M_DrawTextBox(int x, int y, int width, int lines)
-{
-	int cx, cy;
-	int n;
-	float scale = SCR_GetMenuScale();
-
-	/* draw left side */
-	cx = x;
-	cy = y;
-	M_DrawCharacter(cx * scale, cy * scale, 1);
-
-	for (n = 0; n < lines; n++)
-	{
-		cy += 8;
-		M_DrawCharacter(cx * scale, cy * scale, 4);
-	}
-
-	M_DrawCharacter(cx * scale, cy * scale + 8 * scale, 7);
-
-	/* draw middle */
-	cx += 8;
-
-	while (width > 0)
-	{
-		cy = y;
-		M_DrawCharacter(cx * scale, cy * scale, 2);
-
-		for (n = 0; n < lines; n++)
-		{
-			cy += 8;
-			M_DrawCharacter(cx * scale, cy * scale, 5);
-		}
-
-		M_DrawCharacter(cx * scale, cy *scale + 8 * scale, 8);
-		width -= 1;
-		cx += 8;
-	}
-
-	/* draw right side */
-	cy = y;
-	M_DrawCharacter(cx * scale, cy * scale, 3);
-
-	for (n = 0; n < lines; n++)
-	{
-		cy += 8;
-		M_DrawCharacter(cx * scale, cy * scale, 6);
-	}
-
-	M_DrawCharacter(cx * scale, cy * scale + 8 * scale, 9);
-}
-
 /* Keep system messages legible at one physical pixel per font pixel. */
 static int
 M_CompactWrapLines(const char *text, char lines[][80], int columns, int maxlines)
@@ -595,14 +508,11 @@ M_CompactWrapLines(const char *text, char lines[][80], int columns, int maxlines
 	return count;
 }
 
+static void Popup_Draw(const char *text);
 
 static void
 M_Popup(void)
 {
-	int width, lines;
-	int n;
-	char *str;
-
 	if (!m_popup_string)
 	{
 		return;
@@ -640,39 +550,7 @@ M_Popup(void)
 		return;
 	}
 
-	width = lines = n = 0;
-	for (str = m_popup_string; *str; str++)
-	{
-		if (*str == '\n')
-		{
-			lines++;
-			n = 0;
-		}
-		else
-		{
-			n++;
-			if (n > width)
-			{
-				width = n;
-			}
-		}
-	}
-	if (n)
-	{
-		lines++;
-	}
-
-	if (width)
-	{
-		int x, y;
-		width += 2;
-
-		x = (320 - (width + 2) * 8) / 2;
-		y = (240 - (lines + 2) * 8) / 3;
-
-		M_DrawTextBox(x, y, width, lines);
-		M_Print(x + 16, y + 8, m_popup_string);
-	}
+	Popup_Draw(m_popup_string);
 }
 
 static void M_Main_Draw(void);
@@ -1013,14 +891,64 @@ MultiplayerPlayModeCallback(void *unused)
 	Multiplayer_UpdateRows();
 }
 
+/* What a row is called, what it is for and what is chosen on the right. */
+static void
+Multiplayer_RowWords(const void *item, const char **title, const char **what, char *value, size_t size)
+{
+	static const char *const modes[] = {
+		"EVERYONE ON THIS SCREEN", "ON THIS NETWORK", "OVER THE INTERNET"
+	};
+
+	value[0] = 0;
+	if (item == &s_play_mode_box)
+	{
+		*title = "PLAY MODE";
+		*what = modes[SS_FIRST_TRANSPORT + s_play_mode_box.curvalue];
+		Com_sprintf(value, size, "< %s >", s_play_mode_box.itemnames[s_play_mode_box.curvalue]);
+	}
+	else if (item == &s_start_network_server_action)
+	{
+		qboolean split = SS_IsSplitScreenSelected();
+
+		*title = split ? "SET UP SPLIT-SCREEN" : "START A GAME HERE";
+		*what = split ? "WHO PLAYS, THE MAP AND THE RULES" : "PICK THE MAP, THE RULES AND THE BOTS";
+	}
+	else if (item == &s_split_lan_box)
+	{
+		*title = "LET OTHERS JOIN";
+		*what = "FROM OTHER DEVICES ON THIS NETWORK";
+		Com_sprintf(value, size, "< %s >", s_split_lan_box.itemnames[s_split_lan_box.curvalue]);
+	}
+	else if (item == &s_join_network_server_action)
+	{
+		*title = "FIND A GAME";
+		*what = "SEE WHO IS PLAYING, AND JOIN";
+	}
+	else if (item == &s_player_setup_action)
+	{
+		*title = "YOUR SOLDIER";
+		*what = "NAME, UNIFORM AND TEAM";
+		Q_strlcpy(value, PlayerName_Shown(), size);
+	}
+	else
+	{
+		*title = "CONTROLS";
+		*what = "KEYS, MOUSE AND GAMEPAD";
+	}
+}
+
 static void
 Multiplayer_MenuDraw(void)
 {
-	M_Banner("m_banner_multiplayer");
-
 	Menu_AdjustCursor(&s_multiplayer_menu, 1);
 	s_multiplayer_menu.title = "MULTIPLAYER";
-	Menu_Draw(&s_multiplayer_menu);
+	if (Menu_IsCompact())
+	{
+		Menu_Draw(&s_multiplayer_menu);
+		return;
+	}
+
+	Page_DrawMenu(&s_multiplayer_menu, Multiplayer_RowWords);
 }
 
 static void
@@ -5087,12 +5015,76 @@ static const char *no_maps[] = {"<no maps>", NULL};
 static void
 StartServer_DrawMenu(menuframework_s *menu)
 {
-	if (!Menu_IsCompact())
+	const menucommon_s *current = Menu_ItemAtCursor(menu);
+
+	if (Menu_IsCompact())
 	{
-		int width = (int)(strlen(menu->title) * 8 * SCR_GetMenuScale());
-		Menu_DrawStringDark((viddef.width - width) / 2, menu->y - 28, menu->title);
+		Menu_Draw(menu);
+		M_Popup();
+		return;
 	}
-	Menu_Draw(menu);
+
+	/* A page like Multiplayer and Your soldier. Rows get lower when there are
+	 * many of them. */
+	float unit = Page_Unit(448, 212);
+	int step = (int)(Q_clamp((viddef.height / unit - 60) / Q_max(1, menu->nitems), 11.0f, 24.0f) * unit);
+	int glyph = (int)(8 * unit), edge = Q_max(1, (int)unit), head = (int)(30 * unit), tiny = Q_max(8, (int)(20 * unit / 3));
+	int width = Q_min((int)(440 * unit), viddef.width - 8), x = Page_Left(width);
+	int y = Q_max(2, (viddef.height - head - menu->nitems * step - 2 * glyph) / 2);
+	int at = x + (int)(168 * unit), columns = (x + width - at) / glyph - 2;
+
+	Page_Text(x, y, (int)(12 * unit), 24, menu->title, true);
+	Draw_Fill(x, y + (int)(20 * unit), width, edge, PP_UI_BRASS);
+	y += head;
+	for (int i = 0; i < menu->nitems; ++i, y += step)
+	{
+		menucommon_s *item = menu->items[i];
+		const char *name = item->name + strspn(item->name, " "), *value = NULL;
+		qboolean selected = menu->cursor == i;
+		int text = y + (step - 2 * edge - glyph) / 2;
+
+		Page_Row(menu, i, x, y, width, step - 2 * edge, 2 * edge);
+		Page_Text(x + (int)(10 * unit), text, glyph, 48, name, false);
+		if (item->type == MTYPE_FIELD)
+		{
+			const menufield_s *field = (const menufield_s *)item;
+			int offset = Q_max(0, field->cursor - columns);
+
+			Page_Text(at, text, glyph, columns, field->buffer + offset, true);
+			if (selected && ((Sys_Milliseconds() / 250) & 1))
+			{
+				Draw_Fill(at + (field->cursor - offset) * glyph, text + glyph, glyph - edge, edge, PP_UI_BRASS);
+			}
+		}
+		else if (item->type == MTYPE_SPINCONTROL)
+		{
+			const menulist_s *list = (const menulist_s *)item;
+
+			value = list->itemnames ? list->itemnames[list->curvalue] : NULL;
+		}
+		else if (item->compact_value)
+		{
+			value = item->compact_value(item);
+		}
+		if (value)
+		{
+			Page_Text(at, text, glyph, columns, value, true);
+		}
+		/* Left and right change it, or a press opens it. */
+		if (selected && value && item->type == MTYPE_SPINCONTROL)
+		{
+			Page_Text(at - 2 * glyph, text, glyph, 1, "<", true);
+			Page_Text(at + (Q_min(columns, (int)strlen(value)) + 1) * glyph, text, glyph, 1, ">", true);
+		}
+		else if (item->type == MTYPE_ACTION && !strchr("[(-", *name)) /* not the maps to tick */
+		{
+			Page_Text(x + width - 2 * glyph, text, glyph, 1, ">", selected);
+		}
+	}
+	if (current && current->statusbar)
+	{
+		Page_Text(x + (int)(10 * unit), y + glyph, tiny, width / tiny - 2, current->statusbar, true);
+	}
 	M_Popup();
 }
 
@@ -6063,9 +6055,9 @@ StartServer_MenuInit(void)
 	s_coop_maxclients_field.cursor = strlen(s_coop_maxclients_field.buffer);
 
 	s_hostname_field.generic.type = MTYPE_FIELD;
-	s_hostname_field.generic.name = "hostname";
+	s_hostname_field.generic.name = "server name";
 	s_hostname_field.length = MAX_INFO_VALUE;
-	s_hostname_field.visible_length = 12;
+	s_hostname_field.visible_length = 15; /* "Plastic Platoon" */
 	Q_strlcpy(s_hostname_field.buffer, Cvar_VariableString("hostname"),
 		sizeof(s_hostname_field.buffer));
 	s_hostname_field.cursor = strlen(s_hostname_field.buffer);
@@ -6970,7 +6962,7 @@ static strlist_t s_directory;
 
 static int rate_tbl[] = {2500, 3200, 5000, 10000, 25000, 0};
 static const char *rate_names[] = {"28.8 Modem", "33.6 Modem", "Single ISDN",
-								   "Dual ISDN/Cable", "T1/LAN", "User defined", 0 };
+								   "Dual ISDN/Cable", "T1/LAN", "Custom", 0 };
 
 static void
 DownloadOptionsFunc(void *self)
@@ -7788,6 +7780,8 @@ PlayerConfig_MenuInit(void)
 		s_player_voice_box.generic.statusbar = "Soldier pain sounds. Auto follows your player slot.";
 		s_player_voice_box.curvalue = PP_VoiceChoice(Cvar_VariableString("pp_voice"));
 		s_player_voice_box.itemnames = voice_names;
+		/* The wide page plays each voice as it is chosen. It has no row for that. */
+		s_player_voice_box.generic.callback = Menu_IsCompact() ? NULL : PlayerConfig_PreviewVoice;
 		Menu_AddItem(&s_player_config_menu, &s_player_voice_box);
 
 		s_player_preview_voice.generic.type = MTYPE_ACTION;
@@ -7796,7 +7790,7 @@ PlayerConfig_MenuInit(void)
 		s_player_preview_voice.generic.x = -24 * scale;
 		s_player_preview_voice.generic.y = 146;
 		s_player_preview_voice.generic.callback = PlayerConfig_PreviewVoice;
-		Menu_AddItem(&s_player_config_menu, &s_player_preview_voice);
+		if (Menu_IsCompact()) Menu_AddItem(&s_player_config_menu, &s_player_preview_voice);
 	}
 
 	if (!Menu_IsCompact()) Menu_AddItem(&s_player_config_menu, &s_player_rate_title);
@@ -7855,11 +7849,103 @@ PlayerConfig_LoadPreviewBody(entity_t *body, clientinfo_t *preview,
 	}
 }
 
+/* The rows on the left. Returns the unit of the page and where the preview goes. */
+static float
+PlayerConfig_DrawRows(int *px, int *py, int *pwidth, int *pheight)
+{
+	menuframework_s *menu = &s_player_config_menu;
+	const struct { const void *item; const char *name; const char *const *values; int value; } rows[] = {
+		{&s_player_name_field, "NAME", NULL, 0},
+		{&s_player_model_box, "MODEL", s_player_model_box.itemnames, s_player_model_box.curvalue},
+		{&s_player_skin_box, "UNIFORM", s_player_skin_box.itemnames, s_player_skin_box.curvalue},
+		{&s_player_team_box, "TEAM", s_player_team_box.itemnames, s_player_team_box.curvalue},
+		{&s_player_voice_box, "VOICE", s_player_voice_box.itemnames, s_player_voice_box.curvalue},
+		{&s_player_rate_box, "CONNECTION", s_player_rate_box.itemnames, s_player_rate_box.curvalue},
+		{&s_player_download_action, "DOWNLOADS", NULL, 0}
+	};
+	float unit = Page_Unit(448, 212);
+	int glyph = (int)(8 * unit), edge = Q_max(1, (int)unit), step = (int)(26 * unit);
+	int width = Q_min((int)(410 * unit), viddef.width - 8), wide = width - (int)(144 * unit);
+	int x = Page_Left(width), count = 0;
+
+	for (int i = 0; i < menu->nitems; ++i)
+	{
+		for (int j = 0; j < ARRLEN(rows); ++j)
+		{
+			count += menu->items[i] == rows[j].item;
+		}
+	}
+	int head = (int)(30 * unit);
+	int y = Q_max(2, (viddef.height - head - count * step) / 2);
+
+	Page_Text(x, y, (int)(12 * unit), 12, "YOUR SOLDIER", true);
+	Draw_Fill(x, y + (int)(20 * unit), width, edge, PP_UI_BRASS);
+	y += head;
+	*px = x + width - (int)(136 * unit);
+	*py = y;
+	*pwidth = (int)(136 * unit);
+	*pheight = count * step - 2 * edge;
+
+	for (int i = 0; i < menu->nitems; ++i)
+	{
+		for (int j = 0; j < ARRLEN(rows); ++j)
+		{
+			int text = y + (int)(8 * unit), at = x + (int)(114 * unit);
+			int columns = (x + wide - at) / glyph - 1;
+			qboolean selected = menu->cursor == i;
+
+			if (menu->items[i] != rows[j].item)
+			{
+				continue;
+			}
+			Page_Row(menu, i, x, y, wide, step - 2 * edge, 2 * edge);
+			Page_Text(x + (int)(10 * unit), text, glyph, 12, rows[j].name, false);
+			if (rows[j].item == &s_player_name_field)
+			{
+				const menufield_s *field = &s_player_name_field;
+
+				Page_Text(at, text, glyph, columns, field->buffer, true);
+				if (selected && ((Sys_Milliseconds() / 250) & 1))
+				{
+					Draw_Fill(at + field->cursor * glyph, text + glyph, glyph - edge, edge, PP_UI_BRASS);
+				}
+			}
+			else if (rows[j].values && rows[j].values[rows[j].value])
+			{
+				const char *value = rows[j].values[rows[j].value];
+
+				/* Left and right change it, so say so where they do. */
+				Page_Text(at, text, glyph, columns, value, true);
+				if (selected)
+				{
+					Page_Text(at - 2 * glyph, text, glyph, 1, "<", true);
+					Page_Text(at + (Q_min(columns, (int)strlen(value)) + 1) * glyph, text, glyph, 1, ">", true);
+				}
+			}
+			if (rows[j].item == &s_player_team_box || rows[j].item == &s_player_voice_box ||
+				rows[j].item == &s_player_download_action)
+			{
+				const char *when = rows[j].item == &s_player_team_box ? "IN TEAM MATCHES" :
+					rows[j].item == &s_player_voice_box ? "WHEN HIT" : "MAPS, MODELS, SOUNDS  >";
+				int tiny = Q_max(8, (int)(16 * unit / 3));
+
+				Page_Text(x + wide - (int)(10 * unit) - (int)strlen(when) * tiny, text + (glyph - tiny) / 2,
+					tiny, 24, when, false);
+			}
+			y += step;
+		}
+	}
+	if (menu->statusbar)
+	{
+		Menu_DrawStatusBar(menu->statusbar);
+	}
+	return unit;
+}
+
 static void
 PlayerConfig_MenuDraw(void)
 {
 	refdef_t refdef;
-	float scale = SCR_GetMenuScale();
 
 	if (Menu_IsCompact())
 	{
@@ -7886,13 +7972,21 @@ PlayerConfig_MenuDraw(void)
 		return;
 	}
 
+	int x, y, width, height;
+	float unit;
+
+	s_player_config_menu.title = "YOUR SOLDIER";
+	unit = PlayerConfig_DrawRows(&x, &y, &width, &height);
+	Draw_Fill(x, y, width, height, PP_UI_EDGE);
+	int edge = Q_max(1, (int)unit), corner = (int)(17 * unit);
+
 	memset(&refdef, 0, sizeof(refdef));
 
-	refdef.x = viddef.width / 2;
-	refdef.y = viddef.height / 2 - 72 * scale;
-	refdef.width = 144 * scale;
-	refdef.height = 168 * scale;
-	refdef.fov_x = 40;
+	refdef.x = x + edge;
+	refdef.y = y + edge;
+	refdef.width = width - 2 * edge;
+	refdef.height = height - 2 * edge;
+	refdef.fov_x = 40; /* room for the raised hand */
 	refdef.fov_y = CalcFov(refdef.fov_x, (float)refdef.width, (float)refdef.height);
 	refdef.time = cls.realtime * 0.001f;
 
@@ -7963,22 +8057,14 @@ PlayerConfig_MenuDraw(void)
 		refdef.lightstyles = 0;
 		refdef.rdflags = RDF_NOWORLDMODEL;
 
-		Com_sprintf(scratch, sizeof(scratch), "/players/%s/%s_i.pcx", mdlname,
-			imgname);
-
-		// icon bitmap to draw
-		s_player_icon_bitmap.generic.name = scratch;
-
-		s_player_config_menu.title = "YOUR SOLDIER";
-		Menu_Draw(&s_player_config_menu);
-
-		M_DrawTextBox(((int)(refdef.x) * (320.0F / viddef.width) - 8),
-					  (int)((viddef.height / 2) * (240.0F / viddef.height) - 77),
-					  refdef.width / (8 * scale), refdef.height / (8 * scale));
-		refdef.height += 4 * scale;
-
 		R_RenderFrame(&refdef);
 	}
+	else
+	{
+		Draw_Fill(refdef.x, refdef.y, refdef.width, refdef.height, PP_UI_SURFACE);
+	}
+	Draw_Fill(x + 2 * corner / 5, y + 2 * corner / 5, corner, edge, PP_UI_BRASS);
+	Draw_Fill(x + width - corner - 2 * corner / 5, y + height - 2 * corner / 5 - edge, corner, edge, PP_UI_BRASS);
 }
 
 static const char *
@@ -8188,6 +8274,7 @@ M_UsesPointer(void)
 		m_active.draw == Playlist_Draw || m_active.draw == DMOptions_MenuDraw ||
 		m_active.draw == RulesEditor_Draw || m_active.draw == NameCard_Draw ||
 		m_active.draw == Joining_Draw || m_active.draw == FindGame_Draw ||
+		m_active.draw == PlayerConfig_MenuDraw ||
 		m_active.draw == Keyboard_Draw);
 }
 

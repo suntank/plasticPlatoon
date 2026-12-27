@@ -296,6 +296,10 @@ EscapeTest(void)
 	M_Keydown(K_ESCAPE);
 	assert(cls.key_dest == key_game && m_menudepth == 0);
 	cls.state = ca_disconnected;
+	/* A message is a box of its own, no pattern of frame characters. */
+	drawn[0] = 0;
+	Popup_Draw("This slot is reserved for\nquicksaving, so please select\nanother one.");
+	assert(!strcmp(drawn, "This slot is reserved for|quicksaving, so please select|another one.|"));
 	puts("Esc on the first screen stays on the first screen");
 }
 

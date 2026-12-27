@@ -850,7 +850,7 @@ R_SetupFrame(void)
 	if (r_newrefdef.rdflags & RDF_NOWORLDMODEL)
 	{
 		glEnable(GL_SCISSOR_TEST);
-		glClearColor(0.3, 0.3, 0.3, 1);
+		glClearColor(0.043, 0.043, 0.043, 1); /* as dark as the panels around it */
 		glScissor(r_newrefdef.x,
 				vid.height - r_newrefdef.height - r_newrefdef.y,
 				r_newrefdef.width, r_newrefdef.height);
