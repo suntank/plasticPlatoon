@@ -675,11 +675,14 @@ M_Popup(void)
 	}
 }
 
+#include "play_tile.inc"
+
 /*
  * MAIN MENU
  */
 
 static menuframework_s s_main;
+static const char *s_main_note; /* Takes the place of the hint until the next key. */
 
 static void
 ResumeGameFunc(void *unused)
@@ -741,14 +744,39 @@ SpectatorToggleFunc(void *unused)
 }
 
 static void
+MainPlayerFunc(void *unused)
+{
+	M_Menu_PlayerConfig_f();
+	if (m_active.draw == s_main.draw)
+	{
+		s_main_note = "NO PLAYER MODELS FOUND";
+	}
+}
+
+static const char *
+MainPlayerName(void *unused)
+{
+	return PlayerName_Shown();
+}
+
+static void
 InitMainMenu(void)
 {
-	static const struct
+	typedef struct
 	{
 		const char *label;
 		const char *help;
 		void (*callback)(void *);
-	} actions[] = {
+	} main_row_t;
+	static const main_row_t first_screen[] = {
+		{"Multiplayer", "Local & network play", MultiplayerFunc},
+		{"New game / saves", "Difficulty & saves", GameFunc},
+		{"Player", "Name & uniform", MainPlayerFunc},
+		{"Options & controls", "Sound, input & aim", OptionsFunc},
+		{"Display settings", "Video & performance", VideoFunc},
+		{"Quit", "Close Plastic Platoon", QuitFunc}
+	};
+	static const main_row_t in_game[] = {
 		{"Resume mission", "Return to the action", ResumeGameFunc},
 		{"Collection", "Skins & all unlocks", CollectionFunc},
 		{"Quartermaster", "Gear for your next spawn", MatchQuartermasterFunc},
@@ -759,13 +787,21 @@ InitMainMenu(void)
 		{"Display settings", "Video & performance", VideoFunc},
 		{"Quit", "Close Plastic Platoon", QuitFunc}
 	};
-	static menuaction_s s_main_actions[ARRLEN(actions)];
-	int first = cls.state == ca_active ? 0 : 1;
+	static menuaction_s s_main_actions[ARRLEN(in_game)];
+	const main_row_t *actions = in_game;
+	int first = cls.state == ca_active ? 0 : 1, count = ARRLEN(in_game);
 
+	if (cls.state == ca_disconnected)
+	{
+		actions = first_screen;
+		first = 0;
+		count = ARRLEN(first_screen);
+	}
 	memset(&s_main, 0, sizeof(s_main));
 	s_main.title = "PLASTIC PLATOON";
+	s_main_note = NULL;
 	memset(s_main_actions, 0, sizeof(s_main_actions));
-	for (int i = first; i < ARRLEN(actions); i++)
+	for (int i = first; i < count; i++)
 	{
 		menucommon_s *item = &s_main_actions[i].generic;
 		if (actions[i].callback == CollectionFunc &&
@@ -789,6 +825,10 @@ InitMainMenu(void)
 		{
 			item->name = "Join match";
 			item->statusbar = "Return as a player";
+		}
+		if (actions[i].callback == MainPlayerFunc)
+		{
+			item->compact_value = MainPlayerName;
 		}
 		item->callback = actions[i].callback;
 		Menu_AddItem(&s_main, item);
@@ -842,19 +882,34 @@ M_Main_Draw(void)
 			DrawAltStringScaled(x + panel - 12 * scale, y + (row_height - glyph) / 2, ">", scale);
 		}
 		DrawStringScaled(x + 7 * scale, y + (row_height - glyph) / 2, item->name, scale);
+		if (item->compact_value)
+		{
+			const char *value = item->compact_value((void *)item);
+			int columns = Q_min((int)strlen(value), 17 - (int)strlen(item->name));
+
+			Page_Text(x + panel - (columns + (selected ? 2 : 1)) * glyph,
+				y + (row_height - glyph) / 2, glyph, columns, value, true);
+		}
 	}
 
-	if (focus && focus->statusbar)
+	if (s_main_note || (focus && focus->statusbar))
 	{
 		int hint_y = y + (int)(8 * scale);
 
-		DrawAltStringScaled(x, hint_y, focus->statusbar, scale);
+		DrawAltStringScaled(x, hint_y, s_main_note ? s_main_note : focus->statusbar, scale);
 	}
 }
 
 static const char *
 M_Main_Key(int key)
 {
+	s_main_note = NULL;
+	if (cls.state == ca_disconnected && Key_GetMenuKey(key) == K_ESCAPE)
+	{
+		/* Nothing is behind the first screen but the console. */
+		s_main.cursor = s_main.nitems - 1;
+		return menu_move_sound;
+	}
 	return Default_MenuKey(&s_main, key);
 }
 
@@ -870,6 +925,19 @@ M_Menu_Main_f(void)
 	if (cls.state == ca_disconnected && cls.key_dest == key_menu)
 	{
 		OGG_PlayMenuMusic();
+	}
+}
+
+/* Without a game there is nothing to go back to. The last menu closed, the
+ * connection dropped or a game failed to start: show the first screen, not
+ * the bare console. The console key still opens the console. */
+void
+M_KeepFirstScreen(void)
+{
+	if (cls.state == ca_disconnected && cls.key_dest == key_game && !cls.disable_screen &&
+		!Com_ServerState() && cl.cinematictime <= 0)
+	{
+		M_Menu_Main_f();
 	}
 }
 
@@ -5029,10 +5097,18 @@ M_AddToServerList(netadr_t adr, char *info)
 	m_num_servers++;
 }
 
+static int join_server_index;
+
+static void
+JoinServer_Connect(void)
+{
+	Cbuf_AddText(va("connect %s\n", NET_AdrToString(local_server_netadr[join_server_index])));
+	M_ForceMenuOff();
+}
+
 static void
 JoinServerFunc(void *self)
 {
-	char buffer[128];
 	int index;
 
 	index = (int)((menuaction_s *)self - s_joinserver_server_actions);
@@ -5047,10 +5123,8 @@ JoinServerFunc(void *self)
 		return;
 	}
 
-	Com_sprintf(buffer, sizeof(buffer), "connect %s\n",
-				NET_AdrToString(local_server_netadr[index]));
-	Cbuf_AddText(buffer);
-	M_ForceMenuOff();
+	join_server_index = index;
+	NameCard_Ask(JoinServer_Connect);
 }
 
 static void
@@ -7770,7 +7844,6 @@ PlayerConfig_GetDefaultSelection(int *mdlindex, int *imgindex)
 static qboolean
 PlayerConfig_MenuInit(void)
 {
-	extern cvar_t *name;
 	int mdlindex = 0;
 	int imgindex = 0;
 	int i;
@@ -7792,9 +7865,9 @@ PlayerConfig_MenuInit(void)
 	s_player_name_field.generic.callback = 0;
 	s_player_name_field.generic.x = 0;
 	s_player_name_field.generic.y = 0;
-	s_player_name_field.length = 20;
-	s_player_name_field.visible_length = 20;
-	Q_strlcpy(s_player_name_field.buffer, name->string,
+	s_player_name_field.length = PLAYER_NAME_SIZE;
+	s_player_name_field.visible_length = PLAYER_NAME_SIZE;
+	Q_strlcpy(s_player_name_field.buffer, PlayerName_Shown(),
 		sizeof(s_player_name_field.buffer));
 	s_player_name_field.cursor = strlen(s_player_name_field.buffer);
 
@@ -8088,19 +8161,17 @@ PlayerConfig_MenuKey(int key)
 {
 	if (Key_GetMenuKey(key) == K_ESCAPE)
 	{
-		const char* name = NULL;
 		char skin[MAX_QPATH];
 		char* mdl = NULL;
 		char* img = NULL;
 
-		name = s_player_name_field.buffer;
 		mdl = s_modelname.data[s_player_model_box.curvalue];
 		img = s_skinnames[s_player_model_box.curvalue].data[s_player_skin_box.curvalue];
 
 		Com_sprintf(skin, MAX_QPATH, "%s/%s", mdl, img);
 
 		// set <name> and <model dir>/<skin>
-		Cvar_Set("name", name);
+		PlayerName_Choose(s_player_name_field.buffer);
 		Cvar_Set("skin", skin);
 		if (M_IsGame(BASEDIRNAME))
 		{
@@ -8201,6 +8272,7 @@ void
 M_Init(void)
 {
 	Cvar_Get("sv_ruleset", "standard", CVAR_ARCHIVE);
+	Cvar_Get("name_chosen", "0", CVAR_ARCHIVE);
 	Cmd_AddCommand("playermodels", ListModels_f);
 
 	Cmd_AddCommand("menu_main", M_Menu_Main_f);
@@ -8287,7 +8359,7 @@ M_UsesPointer(void)
 	return cls.key_dest == key_menu && (m_active.draw == M_Main_Draw ||
 		m_active.draw == Multiplayer_MenuDraw || m_active.draw == StartServer_MenuDraw ||
 		m_active.draw == Playlist_Draw || m_active.draw == DMOptions_MenuDraw ||
-		m_active.draw == RulesEditor_Draw ||
+		m_active.draw == RulesEditor_Draw || m_active.draw == NameCard_Draw ||
 		m_active.draw == Keyboard_Draw);
 }
 

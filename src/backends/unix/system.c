@@ -27,6 +27,7 @@
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <pwd.h>
 #include <stdlib.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -617,6 +618,32 @@ Sys_RandomBytes(void *buffer, size_t size)
 	fclose(random);
 	return ok;
 }
+
+#ifndef DEDICATED_ONLY
+qboolean
+Sys_GetUserName(username_t kind, char *name, size_t size)
+{
+#ifdef __ANDROID__
+	/* Every app runs as an account of its own there, such as u0_a123. */
+	return false;
+#else
+	const struct passwd *account = getpwuid(getuid());
+	const char *text = !account ? NULL : kind == USERNAME_FULL ? account->pw_gecos : account->pw_name;
+
+	if (!text)
+	{
+		return false;
+	}
+	Q_strlcpy(name, text, size);
+	if (kind == USERNAME_FULL)
+	{
+		/* Room and phone numbers follow the full name. */
+		name[strcspn(name, ",")] = '\0';
+	}
+	return *name != '\0';
+#endif
+}
+#endif
 
 int
 Sys_Rename(const char *from, const char *to)

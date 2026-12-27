@@ -210,6 +210,10 @@ CL_SendConnectPacket(const netadr_t *challenge_address, const char *profile)
 
 	port = Cvar_VariableValue("qport");
 
+	if (adr.type != NA_LOOPBACK && !SS_IsSessionActive())
+	{
+		M_NameForServer();
+	}
 	userinfo_modified = false;
 	cl_expected_server_adr = adr;
 

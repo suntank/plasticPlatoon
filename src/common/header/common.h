@@ -881,6 +881,11 @@ char *Sys_GetHomeDir(void);
 void Sys_Remove(const char *path);
 int Sys_Rename(const char *from, const char *to);
 qboolean Sys_RandomBytes(void *buffer, size_t size);
+#ifndef DEDICATED_ONLY
+/* Which of this computer's names for the person at the keyboard to read. */
+typedef enum { USERNAME_FULL, USERNAME_LOGIN, USERNAME_COUNT } username_t;
+qboolean Sys_GetUserName(username_t kind, char *name, size_t size);
+#endif
 void Sys_RemoveDir(const char *path);
 long long Sys_Microseconds(void);
 void Sys_Nanosleep(int);

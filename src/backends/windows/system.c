@@ -35,6 +35,7 @@
 #include <wchar.h>
 #include <windows.h>
 #include <bcrypt.h>
+#include <lm.h>
 
 #include "../../common/header/common.h"
 #include "header/resource.h"
@@ -566,6 +567,41 @@ Sys_RandomBytes(void *buffer, size_t size)
 {
 	return BCryptGenRandom(NULL, buffer, (ULONG)size, BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0;
 }
+
+#ifndef DEDICATED_ONLY
+qboolean
+Sys_GetUserName(username_t kind, char *name, size_t size)
+{
+	WCHAR login[UNLEN + 1];
+	DWORD length = UNLEN + 1;
+	const WCHAR *text = login;
+	USER_INFO_10 *info = NULL;
+
+	if (!GetUserNameW(login, &length))
+	{
+		return false;
+	}
+	if (kind == USERNAME_FULL)
+	{
+		/* Only this computer's own accounts. Asking a domain controller
+		 * can hang for as long as the network does not answer. */
+		if (NetUserGetInfo(NULL, login, 10, (LPBYTE *)&info) != NERR_Success || !info)
+		{
+			return false;
+		}
+		text = info->usri10_full_name;
+	}
+	if (!text || !WideCharToMultiByte(CP_UTF8, 0, text, -1, name, (int)size, NULL, NULL))
+	{
+		*name = '\0';
+	}
+	if (info)
+	{
+		NetApiBufferFree(info);
+	}
+	return *name != '\0';
+}
+#endif
 
 int
 Sys_Rename(const char *from, const char *to)

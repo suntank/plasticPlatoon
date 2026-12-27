@@ -902,6 +902,10 @@ void M_Keydown (int key);
 void M_CommandKeyboard(qboolean gamepad);
 void M_Draw (void);
 void M_Menu_Main_f (void);
+void M_KeepFirstScreen (void);
+qboolean M_PlayerNameChosen (void);
+void M_NameForServer (void);
+void CL_WriteConfiguration (void);
 void M_ForceMenuOff (void);
 void M_AddToServerList (netadr_t adr, char *info);
 
