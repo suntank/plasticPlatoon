@@ -941,12 +941,12 @@ static char *single_statusbar =
 
 	"yb	-50 "
 
-/* picked up item */
+/* picked up item; the icons are 32 wide */
 	"if 7 "
 	"	xv	0 "
 	"	pic 7 "
-	"	xv	26 "
-	"	yb	-42 "
+	"	xv	36 "
+	"	yb	-38 "
 	"	stat_string 8 "
 	"	yb	-50 "
 	"endif "
@@ -1004,12 +1004,12 @@ static char *dm_statusbar =
 
 	"yb	-50 "
 
-/* picked up item */
+/* picked up item; the icons are 32 wide */
 	"if 7 "
 	"	xv	0 "
 	"	pic 7 "
-	"	xv	26 "
-	"	yb	-42 "
+	"	xv	36 "
+	"	yb	-38 "
 	"	stat_string 8 "
 	"	yb	-50 "
 	"endif "
