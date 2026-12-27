@@ -42,6 +42,11 @@ reached ends the match. For exactly five rounds, set `sv_roundlimit 5`,
 `fraglimit 0` and `timelimit 0`. Players can look around during the opening
 countdown and start playing from those positions when the timer ends.
 
+When no game answers, **PLAY** offers **Play against bots**: a deathmatch with
+the first five soldiers of `bots.json`, over at 20 kills or after ten minutes.
+It uses your map playlist, bot difficulty and ruleset, and others on your
+network can join it. Without a playlist of your own it goes through all maps.
+
 In every competitive mode, press **Enter** or choose **Quartermaster** from
 the match menu (**Esc** or controller **Start**) to change gear for your
 next spawn. The match keeps running and you can still take damage. In

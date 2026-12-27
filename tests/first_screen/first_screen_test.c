@@ -11,7 +11,7 @@ int num_cl_weaponmodels;
 char cl_weaponmodels[MAX_CLIENTWEAPONMODELS][MAX_QPATH];
 
 /* A few variables are enough. */
-static struct { char name[32], text[256]; cvar_t var; } cvars[64];
+static struct { char name[32], text[256]; cvar_t var; } cvars[128];
 static cvar_t *
 Var(const char *name)
 {
@@ -121,10 +121,22 @@ static netadr_t known_id;
 qboolean CL_KnowsPlayerId(netadr_t adr) { return NET_CompareAdr(adr, known_id); }
 void CL_Disconnect(void) { cls.state = ca_disconnected; M_ForceMenuOff(); }
 
-/* What the campaign page needs from the rest of the game. */
+/* What a match with bots needs from the rest of the game. */
 cvar_t *Cvar_ForceSet(const char *name, char *value) { return Cvar_Set(name, value); }
 void Cvar_SetValue(const char *name, float value) { Cvar_Set(name, va("%g", value)); }
+static ss_transport_t transport;
+void SS_SetTransport(ss_transport_t wanted) { transport = wanted; }
+ss_transport_t SS_GetTransport(void) { return transport; }
+static int player_limit = 256, bot_limit = 16;
+int SV_HostPlayerLimit(void) { return player_limit; }
+int SV_HostBotLimit(void) { return bot_limit; }
+static const char *installed;
+int FS_LoadFile(const char *name, void **buffer) { return strstr(installed, name) ? 1 : -1; }
+const char *FS_Gamedir(void) { return "/nowhere"; }
+qboolean R_EndWorldRenderpass(void) { return true; }
+void R_EndFrame(void) {}
 char **FS_ListMods(int *count) { static char *mods[] = {"baseq2"}; *count = 1; return mods; }
+void SV_Shutdown(char *finalmsg, qboolean reconnect) { abort(); /* nothing runs here */ }
 static const char *saved_slot, *saved_comment;
 qboolean SV_NewestSoloSave(char *slot, size_t slot_size, char *title, size_t title_size)
 {
@@ -480,7 +492,7 @@ ChoiceTest(void)
 	Fresh("");
 	assert(strstr(Screen(), "LOOKING FOR GAMES...|YOU CAN PRESS PLAY ALREADY|") && strstr(drawn, "JOIN THE FIRST FOUND|"));
 	Wait(3000);
-	assert(strstr(Screen(), "NO GAME FOUND YET|STILL LOOKING ON THIS NETWORK...|"));
+	assert(strstr(Screen(), "NO GAME FOUND YET|PLAY THE CAMPAIGN OR AGAINST BOTS|") && strstr(drawn, "CAMPAIGN OR BOTS|"));
 	People("10.1.1.1:27910", 1, "Treehouse", 0, 6);
 	assert(strstr(Screen(), "NOBODY ON YET, JUST 6 BOTS|Treehouse - Kitchen|") && strstr(drawn, "PLAY WITH THE BOTS|"));
 	People("10.1.1.1:27910", 1, "Treehouse", 1, 6);
@@ -694,11 +706,26 @@ JoinTest(void)
 }
 
 static void
-CampaignTest(void)
+AloneTest(void)
 {
-	/* The campaign asks how hard. Left and right only choose. */
+	installed = "maps/pp_sandbox2.bsp maps/pp_tile_tide.bsp maps/pp_playroom.bsp";
+	Cvar_Set("sv_ruleset", "standard");
+	Cvar_Set("hostname", "Plastic Platoon");
+	Cvar_Set("name", "Mia");
+
+	/* A new player with nobody to join is asked for no name. */
 	Fresh("");
-	GameFunc(NULL);
+	Cvar_Set("name_chosen", "0");
+	Cvar_Set("name", "Platoon");
+	Wait(3000);
+	Screen();
+	M_Keydown(K_ENTER);
+	assert(m_active.draw == FindGame_Draw && s_find_menu.cursor == 0 && find_offers == 2);
+	assert(strstr(Screen(), "FIND A GAME|NO GAME FOUND ON THIS NETWORK.|PLAY THE CAMPAIGN|TRAINING AND MISSIONS|"));
+	assert(strstr(drawn, "PLAY AGAINST BOTS|5 BOTS, FIRST TO 20 KILLS|") && strstr(drawn, "LOOK AGAIN|ADDRESS BOOK|START A GAME HERE|"));
+
+	/* The campaign asks how hard. Left and right only choose. */
+	M_Keydown(K_ENTER);
 	assert(m_active.draw == Game_MenuDraw && !command[0]);
 	assert(strstr(Screen(), "CAMPAIGN|NEW GAME|FROM THE ARMY BASE, MISSION BY MISSION|< Medium >|LOAD A SAVE|"));
 	assert(!strstr(drawn, "CONTINUE|") && !strstr(drawn, "SAVE THIS GAME|"));
@@ -714,6 +741,15 @@ CampaignTest(void)
 	Cvar_Set("skill", "");
 
 	/* Whoever stopped somewhere goes on there, and still can start over. */
+	saved_slot = "save0";
+	saved_comment = "ENTERING Garden Infiltration";
+	Fresh("10.1.1.1:27910");
+	Wait(3000);
+	assert(strstr(Screen(), "Treehouse ISN'T ANSWERING|PLAY THE CAMPAIGN OR AGAINST BOTS|"));
+	M_Keydown(K_ENTER);
+	assert(strstr(Screen(), "FIND A GAME|Treehouse ISN'T ANSWERING|CONTINUE THE CAMPAIGN|GARDEN INFILTRATION|"));
+	M_Keydown(K_ENTER);
+	assert(!strcmp(command, "load save0\n"));
 	saved_slot = "quick";
 	saved_comment = "19:05 12/25  Sandbox Assault";
 	Fresh("");
@@ -722,27 +758,114 @@ CampaignTest(void)
 	M_Keydown(K_ENTER);
 	assert(!strcmp(command, "load quick\n"));
 
-	/* The page fits every screen, with and without a save. */
+	/* The bots: a name first, then a match with an end. */
+	Fresh("");
+	Cvar_Set("name_chosen", "0");
+	Cvar_Set("name", "Platoon");
+	account_full = "Mia Berg";
+	Wait(3000);
+	Screen();
+	M_Keydown(K_ENTER);
+	M_Keydown(K_DOWNARROW);
+	M_Keydown(K_ENTER);
+	assert(m_active.draw == NameCard_Draw && !command[0]);
+	M_Keydown(K_ENTER);
+	assert(!strcmp(command, "map pp_sandbox2\n") && transport == SS_TRANSPORT_LOCAL);
+	assert(Cvar_VariableValue("bot_fill") == 1 && Cvar_VariableValue("bot_count") == 5);
+	assert(!strcmp(Cvar_VariableString("sv_maplist"), "pp_sandbox2 pp_tile_tide pp_playroom"));
+	assert(Cvar_VariableValue("fraglimit") == 20 && Cvar_VariableValue("timelimit") == 10);
+	assert(Cvar_VariableValue("deathmatch") == 1 && !Cvar_VariableValue("coop") && !Cvar_VariableValue("public"));
+	assert(Cvar_VariableValue("maxclients") == 8 && !strcmp(Cvar_VariableString("bot_difficulty"), "normal"));
+	assert(!strcmp(Cvar_VariableString("hostname"), "Mia's game"));
+	/* What the player chose before stays: maps, difficulty, the server's name. */
+	Cvar_Set("pp_playlist", "pp_playroom");
+	Cvar_Set("bot_difficulty", "brutal");
+	Cvar_Set("hostname", "Treehouse");
+	player_limit = 4;
+	command[0] = 0;
+	StartServer_PlayWithBots();
+	assert(!strcmp(command, "map pp_playroom\n") && Cvar_VariableValue("bot_count") == 3 && !strcmp(Cvar_VariableString("sv_maplist"), "pp_playroom"));
+	assert(!strcmp(Cvar_VariableString("bot_difficulty"), "brutal") && !strcmp(Cvar_VariableString("hostname"), "Treehouse"));
+	player_limit = 256;
+	/* They stay out of the next match that someone sets up. */
+	ss_match_config_t own = {.deathmatch = true, .startmap = "pp_tile_tide", .maxclients = 8, .bot_count = 2};
+	StartServer_ExecuteConfig(&own, false);
+	assert(!strcmp(command, "map pp_tile_tide 2\n") && !Cvar_VariableValue("bot_fill") && Cvar_VariableValue("bot_count") == -1);
+	installed = "";
+	command[0] = 0;
+	StartServer_PlayWithBots();
+	assert(!command[0] && m_popup_string);
+	m_popup_string = NULL;
+
+	/* A game that answers late moves nothing away. One to join needs no offers. */
+	Fresh("");
+	Wait(3000);
+	Screen();
+	M_Keydown(K_ENTER);
+	M_Keydown(K_DOWNARROW);
+	assert(Menu_ItemAtCursor(&s_find_menu) == &s_find_bots);
+	People("10.1.1.1:27910", 1, "Attic", 1, 6);
+	M_Frame();
+	assert(find_count == 1 && find_offers == 2 && Menu_ItemAtCursor(&s_find_menu) == &s_find_bots);
+	assert(strstr(Screen(), "Attic|") && strstr(drawn, "PLAY AGAINST BOTS|"));
+	Fresh("");
+	People("10.1.1.1:27910", 1, "Attic", 1, 6);
+	Wait(3000);
+	FindGame_Open("");
+	assert(strstr(Screen(), "Attic|") && !find_offers && !strstr(drawn, "BOTS, FIRST"));
+	/* Another version cannot be joined, so there it helps. */
+	Fresh("");
+	Answer("10.1.1.1:27910", "Treehouse: wrong version\n");
+	Wait(3000);
+	Answer("10.1.1.1:27910", "Treehouse: wrong version\n");
+	Screen();
+	M_Keydown(K_ENTER);
+	assert(find_count == 1 && find_offers == 2 && strstr(Screen(), "PLAY AGAINST BOTS|"));
+
+	/* Both pages fit every screen, with and without a reason, games and a save. */
 	const int sizes[][2] = {{1920, 1080}, {320, 240}, {240, 240}, {640, 480}, {800, 1280}, {3840, 2160}, {1280, 720}};
-	for (int i = 0; i < 2 * ARRLEN(sizes); ++i)
+	for (int i = 0; i < ARRLEN(sizes); ++i)
 	{
-		viddef.width = sizes[i / 2][0];
-		viddef.height = sizes[i / 2][1];
-		saved_slot = i & 1 ? "save0" : NULL;
-		saved_comment = "ENTERING A mission with a name th";
-		Fresh("");
-		GameFunc(NULL);
-		for (int row = 0; row < 6; ++row)
+		viddef.width = sizes[i][0];
+		viddef.height = sizes[i][1];
+		for (int kind = 0; kind < 12; ++kind)
 		{
-			M_Keydown(K_DOWNARROW);
+			saved_slot = kind & 1 ? "save0" : NULL;
+			saved_comment = "ENTERING A mission with a name th";
+			Fresh(kind & 2 ? "10.1.1.1:27910" : "");
+			Wait(3000);
 			Screen();
+			PlayFunc(NULL);
+			assert(m_active.draw == FindGame_Draw && find_offers == 2);
+			/* Nothing is cut off on the smallest screen. */
+			assert(saved_slot || strstr(Screen(), "TRAINING AND MISSIONS|"));
+			assert(strstr(Screen(), va("%d BOTS, FIRST TO %d KILLS|", BOT_MATCH_BOTS, BOT_MATCH_KILLS)));
+			for (int games = 0; games < kind / 4 * 3; ++games)
+			{
+				People(va("10.1.1.%d:27910", games + 2), games + 2, "Another long server name", 3, 0);
+			}
+			M_Frame();
+			for (int row = 0; row < 12; ++row)
+			{
+				M_Keydown(K_DOWNARROW);
+				Screen();
+			}
+			M_ForceMenuOff();
+			M_Frame();
+			GameFunc(NULL);
+			for (int row = 0; row < 6; ++row)
+			{
+				M_Keydown(K_DOWNARROW);
+				Screen();
+			}
 		}
 	}
 	viddef.width = 1920;
 	viddef.height = 1080;
 	saved_slot = NULL;
+	Cvar_Set("name_chosen", "1");
 	M_ForceMenuOff();
-	puts("The campaign page starts, continues and never starts by accident");
+	puts("Someone alone gets the campaign or a match with bots");
 }
 
 int
@@ -755,6 +878,6 @@ main(int argc, char **argv)
 	ReplyTest();
 	ChoiceTest();
 	JoinTest();
-	CampaignTest();
+	AloneTest();
 	return 0;
 }

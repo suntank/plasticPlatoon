@@ -54,6 +54,10 @@ static int m_popup_endtime;
 
 void M_Menu_Main_f(void);
 static void M_Menu_Game_f(void);
+static qboolean Campaign_FindSave(void);
+static const char *Campaign_SaveTitle(void);
+static void Campaign_Continue(void *unused);
+static void StartServer_PlayWithBots(void);
 static void M_Menu_LoadGame_f(void);
 static void M_Menu_SaveGame_f(void);
 static void M_Menu_PlayerConfig_f(void);
@@ -5370,6 +5374,8 @@ RulesChangeFunc(void *self)
 static void
 StartServer_ExecuteConfig(const ss_match_config_t *config, qboolean activate_split_session)
 {
+	static qboolean roster_before;
+
 	if (cls.state > ca_disconnected)
 	{
 		CL_Disconnect();
@@ -5397,6 +5403,13 @@ StartServer_ExecuteConfig(const ss_match_config_t *config, qboolean activate_spl
 	Cvar_SetValue("coop", config->coop);
 	Cvar_SetValue("sv_team_deathmatch", config->team_deathmatch);
 	Cvar_SetValue("sv_matchmode", config->match_mode);
+	if (config->bot_roster || roster_before)
+	{
+		/* The server brings them in. The next match picks its own bots. */
+		Cvar_SetValue("bot_fill", config->bot_roster);
+		Cvar_SetValue("bot_count", config->bot_roster ? config->bot_count : -1);
+		roster_before = config->bot_roster;
+	}
 	if (M_IsGame(BASEDIRNAME))
 	{
 		/* A fresh GUI-hosted session starts from its selected profile.
@@ -5464,18 +5477,82 @@ StartServer_ExecuteConfig(const ss_match_config_t *config, qboolean activate_spl
 	{
 		Cbuf_AddText(va("gamemap \"*%s$%s\"\n", config->startmap, config->spot));
 	}
-	else if (config->bot_count > 0)
+	else if (config->bot_count > 0 || config->bot_roster)
 	{
 		char difficulty[sizeof("Brutal")];
 
 		Q_strlcpy(difficulty, bot_difficulties[config->bot_difficulty], sizeof(difficulty));
 		Cvar_Set("bot_difficulty", Q_strlwr(difficulty));
-		Cbuf_AddText(va("map %s %d\n", config->startmap, config->bot_count));
+		Cbuf_AddText(config->bot_roster ? va("map %s\n", config->startmap) :
+			va("map %s %d\n", config->startmap, config->bot_count));
 	}
 	else
 	{
 		Cbuf_AddText(va("map %s\n", config->startmap));
 	}
+}
+
+/* The saved profile may have been moved or edited since selection.
+ * Show the error while the current session is still intact. */
+static qboolean
+StartServer_RulesReady(void)
+{
+	pp_rules_t rules;
+	char error[PP_RULE_ERROR];
+
+	if (PP_RulesLoad(&rules, FS_Gamedir(), Cvar_VariableString("sv_ruleset"), error))
+	{
+		return true;
+	}
+	RulesEditor_Open();
+	return false;
+}
+
+/* Someone alone wants a match, not a page of settings. */
+static void
+StartServer_PlayWithBots(void)
+{
+	ss_match_config_t config = {.deathmatch = true, .match_mode = MATCH_DEATHMATCH,
+		.fraglimit = BOT_MATCH_KILLS, .timelimit = BOT_MATCH_MINUTES, .bot_roster = true, .bot_difficulty = 1};
+	const char *difficulty = Cvar_VariableString("bot_difficulty");
+	const char *host = Cvar_VariableString("hostname");
+
+	if (!StartServer_RulesReady())
+	{
+		return;
+	}
+	Playlist_Init();
+	if (!*Cvar_VariableString("pp_playlist"))
+	{
+		Playlist_All();
+	}
+	if (!Playlist_Configure(&config))
+	{
+		SplitScreenMenuBlockedMessage("No deathmatch maps are available.");
+		return;
+	}
+	for (int i = 0; bot_difficulties[i]; ++i)
+	{
+		if (!Q_stricmp(difficulty, bot_difficulties[i]))
+		{
+			config.bot_difficulty = i;
+		}
+	}
+	/* Room for others at home. They see the game under PLAY. */
+	config.maxclients = Q_min(8, SV_HostPlayerLimit());
+	config.bot_count = Q_min(BOT_MATCH_BOTS, Q_min(config.maxclients - 1, SV_HostBotLimit()));
+	/* "Plastic Platoon" is what default.cfg calls every server. */
+	if (!*host || !strcmp(host, "noname") || !strcmp(host, "Plastic Platoon"))
+	{
+		Com_sprintf(config.hostname, sizeof(config.hostname), "%s's game", Cvar_VariableString("name"));
+	}
+	else
+	{
+		Q_strlcpy(config.hostname, host, sizeof(config.hostname));
+	}
+	SS_SetTransport(SS_TRANSPORT_LOCAL);
+	StartServer_ExecuteConfig(&config, false);
+	M_ForceMenuOff();
 }
 
 static void
@@ -5546,13 +5623,8 @@ StartServer_Launch(int save_index)
 		config.maxclients = Q_min(slots > 1 ? slots : 8, host_limit);
 		if (M_IsGame(BASEDIRNAME))
 		{
-			/* The saved profile may have been moved or edited since selection.
-			 * Show the error while the current session is still intact. */
-			pp_rules_t rules;
-			char error[PP_RULE_ERROR];
-			if (!PP_RulesLoad(&rules, FS_Gamedir(), Cvar_VariableString("sv_ruleset"), error))
+			if (!StartServer_RulesReady())
 			{
-				RulesEditor_Open();
 				return;
 			}
 			if (!Playlist_Configure(&config))

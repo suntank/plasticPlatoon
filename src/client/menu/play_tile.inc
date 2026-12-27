@@ -371,6 +371,11 @@ Page_DrawMenu(menuframework_s *menu, void (*words)(const void *item, const char 
 #define PLAY_SEARCH_TIME 3000
 #define PLAY_UNKNOWN -1
 
+/* The match for someone alone: over in ten minutes at most. */
+#define BOT_MATCH_BOTS 5
+#define BOT_MATCH_KILLS 20
+#define BOT_MATCH_MINUTES 10
+
 /* Also the order of preference between games that are otherwise equal. */
 typedef enum { GAME_ON_NETWORK, GAME_IN_BOOK } game_source_t;
 
@@ -1034,6 +1039,22 @@ Play_GameWords(const play_game_t *game, play_words_t *words, int wide, int narro
 	}
 }
 
+/* Nobody to join. PLAY leads to what one can play alone. */
+static void
+Play_AloneWords(play_words_t *words, int narrow)
+{
+	if (!M_IsGame(BASEDIRNAME))
+	{
+		Play_Fit(words->tiny, narrow, "STILL LOOKING...");
+		return;
+	}
+	if (!Play_Fit(words->tiny, narrow, "PLAY THE CAMPAIGN OR AGAINST BOTS"))
+	{
+		Play_Fit(words->tiny, narrow, "CAMPAIGN OR BOTS");
+	}
+	Play_Fit(words->hint, 21, "CAMPAIGN OR BOTS");
+}
+
 /* "game" is NULL while none has answered. */
 static void
 Play_Words(const play_game_t *game, play_words_t *words, int wide, int narrow)
@@ -1062,18 +1083,12 @@ Play_Words(const play_game_t *game, play_words_t *words, int wide, int narrow)
 	else if (*last)
 	{
 		Play_Fit(words->bright, wide, "%.*s ISN'T ANSWERING", Q_max(4, wide - 16), last);
-		if (!Play_Fit(words->tiny, narrow, "IT MAY BE SWITCHED OFF. STILL LOOKING..."))
-		{
-			Play_Fit(words->tiny, narrow, "STILL LOOKING...");
-		}
+		Play_AloneWords(words, narrow);
 	}
 	else
 	{
 		Play_Fit(words->bright, wide, "NO GAME FOUND YET");
-		if (!Play_Fit(words->tiny, narrow, "STILL LOOKING ON THIS NETWORK..."))
-		{
-			Play_Fit(words->tiny, narrow, "STILL LOOKING...");
-		}
+		Play_AloneWords(words, narrow);
 	}
 }
 
@@ -1317,6 +1332,12 @@ Play_Go(void)
 static void
 PlayFunc(void *unused)
 {
+	/* Without a game to join there are no others who call us anything. */
+	if (!play.lost && (play.has_drawn ? play.drawn.other_version : Play_Searched() >= PLAY_SEARCH_TIME))
+	{
+		Play_Go();
+		return;
+	}
 	NameCard_Ask(Play_Go);
 }
 
@@ -1439,6 +1460,7 @@ PlayTile_OtherGames(void)
 static menuframework_s s_find_menu;
 static menuframework_s *pointer_menu; /* the page the mouse points into */
 static menuaction_s s_find_games[MAX_PLAY_GAMES];
+static menuaction_s s_find_campaign, s_find_bots; /* when there is nobody to join */
 static menuaction_s s_find_again, s_find_book, s_find_start;
 #ifdef PP_VR
 static menuaction_s s_find_by_ip;
@@ -1447,7 +1469,8 @@ static void VR_JoinOpen(void *unused);
 static netadr_t find_adr[MAX_PLAY_GAMES];
 static char find_reason[64];
 static int find_count, find_top, find_drawn;
-static qboolean find_touched;
+static int find_offers; /* rows of what one can play alone, after the games */
+static qboolean find_touched, find_saved;
 
 static void M_StartGameHere(void *unused);
 
@@ -1504,6 +1527,45 @@ FindGame_Book(void *unused)
 }
 
 static void
+FindGame_Campaign(void *unused)
+{
+	if (find_saved)
+	{
+		Campaign_Continue(NULL);
+	}
+	else
+	{
+		M_Menu_Game_f();
+	}
+}
+
+static void
+FindGame_Bots(void *unused)
+{
+	NameCard_Ask(StartServer_PlayWithBots);
+}
+
+/* Once offered, the rows stay for as long as the page is open: a game that
+ * answers late must not move away what someone is about to press. */
+static qboolean
+FindGame_Alone(void)
+{
+	if (find_offers || !M_IsGame(BASEDIRNAME) || Play_Searched() < PLAY_SEARCH_TIME)
+	{
+		return find_offers > 0;
+	}
+	for (int i = 0; i < play.count; ++i)
+	{
+		if (!play.games[i].other_version)
+		{
+			return false;
+		}
+	}
+	find_saved = Campaign_FindSave();
+	return true;
+}
+
+static void
 FindGame_Add(menuaction_s *row, const char *name, void (*callback)(void *))
 {
 	row->generic.type = MTYPE_ACTION;
@@ -1520,6 +1582,7 @@ FindGame_Rows(void)
 	netadr_t adr = find_adr[Q_clamp(s_find_menu.cursor, 0, MAX_PLAY_GAMES - 1)];
 	qboolean on_game = s_find_menu.cursor < find_count;
 	int order[MAX_PLAY_GAMES];
+	qboolean alone = FindGame_Alone();
 
 	if (pointer_menu == &s_find_menu)
 	{
@@ -1541,6 +1604,13 @@ FindGame_Rows(void)
 	{
 		find_adr[i] = play.games[order[i]].adr;
 		FindGame_Add(&s_find_games[i], play.games[order[i]].name, FindGame_Join);
+	}
+	find_offers = 0;
+	if (alone)
+	{
+		FindGame_Add(&s_find_campaign, "CAMPAIGN", FindGame_Campaign);
+		FindGame_Add(&s_find_bots, "BOTS", FindGame_Bots);
+		find_offers = 2;
 	}
 	FindGame_Add(&s_find_again, "LOOK AGAIN", FindGame_Again);
 	FindGame_Add(&s_find_book, "ADDRESS BOOK", FindGame_Book);
@@ -1617,13 +1687,18 @@ FindGame_DrawGame(const play_game_t *game, int x, int y, int width, float unit)
 static void
 FindGame_Draw(void)
 {
-	float unit = Page_Unit(336, 200);
+	int buttons = s_find_menu.nitems - find_count - find_offers;
+	/* The offers say what the longer text says to those who cannot have them. */
+	int head_rows = find_reason[0] ? 46 : 30;
+	int empty_rows = find_count ? 0 : !find_offers ? 32 : find_reason[0] ? 0 : 16;
+	int fixed_rows = head_rows + empty_rows + 34 * find_offers + 6 + 22 * buttons;
+	float unit = Page_Unit(336, Q_max(200, fixed_rows + (find_count ? 36 : 2)));
 	int glyph = (int)(8 * unit), edge = Q_max(1, (int)unit), tiny = Q_max(8, (int)(16 * unit / 3));
 	int width = Q_min((int)(320 * unit), viddef.width - 8);
-	int x = Page_Left(width), buttons = s_find_menu.nitems - find_count;
+	int x = Page_Left(width);
 	int step = (int)(34 * unit), button = (int)(22 * unit);
-	int head = (int)((find_reason[0] ? 46 : 30) * unit), empty = find_count ? 0 : (int)(32 * unit);
-	int fixed = head + empty + (int)(6 * unit) + buttons * button;
+	int head = (int)(head_rows * unit), empty = (int)(empty_rows * unit);
+	int fixed = head + empty + (int)(6 * unit) + buttons * button + find_offers * step;
 	int visible = Q_clamp((viddef.height - fixed) / step, 1, Q_max(1, find_count));
 	int y = Q_max(2, (viddef.height - fixed - (find_count ? visible * step : 0)) / 2);
 
@@ -1647,13 +1722,13 @@ FindGame_Draw(void)
 	}
 	y += head;
 
-	if (!find_count)
+	if (empty)
 	{
 		qboolean looking = Play_Searched() < PLAY_SEARCH_TIME;
 
 		Page_Text(x, y, tiny, width / tiny, looking ? "LOOKING FOR GAMES..." :
 			"NO GAME FOUND ON THIS NETWORK.", true);
-		if (!looking)
+		if (!looking && !find_offers)
 		{
 			char lines[2][80];
 			int count = M_CompactWrapLines("SOMEONE HAS TO START ONE. YOU CAN DO IT HERE.",
@@ -1676,8 +1751,17 @@ FindGame_Draw(void)
 			FindGame_DrawGame(game, x, y, width, unit);
 		}
 	}
+	if (find_offers)
+	{
+		Page_DrawRow(&s_find_menu, find_count, x, y, width, unit,
+			find_saved ? "CONTINUE THE CAMPAIGN" : "PLAY THE CAMPAIGN",
+			find_saved ? Campaign_SaveTitle() : "TRAINING AND MISSIONS", "");
+		Page_DrawRow(&s_find_menu, find_count + 1, x, y + step, width, unit, "PLAY AGAINST BOTS",
+			va("%d BOTS, FIRST TO %d KILLS", BOT_MATCH_BOTS, BOT_MATCH_KILLS), "");
+		y += find_offers * step;
+	}
 	y += (int)(6 * unit);
-	for (int i = find_count; i < s_find_menu.nitems; ++i, y += button)
+	for (int i = find_count + find_offers; i < s_find_menu.nitems; ++i, y += button)
 	{
 		const menucommon_s *item = s_find_menu.items[i];
 
@@ -1699,7 +1783,7 @@ FindGame_Open(const char *reason)
 	Q_strlcpy(find_reason, reason, sizeof(find_reason));
 	memset(&s_find_menu, 0, sizeof(s_find_menu));
 	s_find_menu.title = "FIND A GAME";
-	find_count = find_top = find_drawn = 0;
+	find_count = find_top = find_drawn = find_offers = 0;
 	find_touched = false;
 	if (cls.realtime - play.ticked > 5000)
 	{

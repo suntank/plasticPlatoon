@@ -234,6 +234,15 @@ Playlist_Init(void)
 	};
 }
 
+/* For someone who never chose any: each map in turn. */
+static void
+Playlist_All(void)
+{
+	for (int i = 0; i < ARRLEN(playlist_maps); ++i)
+		if (playlist_available[i] && Playlist_Position(i) < 0)
+			playlist_order[playlist_count++] = i;
+}
+
 static qboolean
 Playlist_Configure(ss_match_config_t *config)
 {
