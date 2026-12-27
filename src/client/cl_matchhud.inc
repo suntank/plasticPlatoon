@@ -578,16 +578,40 @@ SCR_MatchTableShown(const player_state_t *ps, qboolean primary)
 	return !primary || !CL_ScoresReleased();
 }
 
-/* The strip on top tells flags, rounds and players left. It is not needed
- * beside the table or the death card. Who is out in Survival waits long enough
- * to want it. */
+/* The strip on top tells flags, rounds and players left. It is not needed on
+ * the hill, which has its marker, nor beside the table or the death card. Who
+ * is out in Survival waits long enough to want it. */
 static qboolean
 SCR_MatchStripHidden(const player_state_t *ps)
 {
 	const short *stats = ps->stats;
 
-	return SCR_MatchPanelsWork(ps) && (SCR_MatchTableShown(ps, ps == &cl.frame.playerstate) ||
+	return SCR_MatchPanelsWork(ps) && (stats[STAT_MATCH_MODE] == MATCH_HILL ||
+		SCR_MatchTableShown(ps, ps == &cl.frame.playerstate) ||
 		(stats[STAT_HEALTH] <= 0 && !stats[STAT_SPECTATOR] && stats[STAT_MATCH_MODE] != MATCH_SURVIVAL));
+}
+
+/* The flag of the hill, seen through walls: a chevron above it, faint near the
+ * crosshair. Drawn after the world. Nothing while the viewer stands there. */
+void
+SCR_DrawHillMarker(const refdef_t *view, const player_state_t *ps, float scale)
+{
+	const short *stats = ps->stats, *point = stats + STAT_OBJECTIVE_A;
+	int unit = Q_max(1, (int)roundf(scale)), x, y;
+
+	if (stats[STAT_MATCH_MODE] != MATCH_HILL || !SCR_MatchPanelsWork(ps) || stats[STAT_HEALTH] <= 0 ||
+		stats[STAT_SPECTATOR] || stats[STAT_OBJECTIVE_B + 1] || scale <= 0 ||
+		(stats[STAT_LAYOUTS] & (1 | LAYOUT_DM_AWARDS | LAYOUT_QUARTERMASTER)) ||
+		!SCR_ProjectMarker(view, (vec3_t){point[0], point[1], point[2] + 100}, &x, &y) ||
+		x - 6 * unit < view->x || x + 6 * unit > view->x + view->width ||
+		y - 7 * unit < view->y || y + unit > view->y + view->height)
+	{
+		return;
+	}
+	float off = hypotf(x - view->x - view->width / 2, y - view->y - view->height / 2);
+	Draw_SetUIOpacity(Q_clamp(off / (view->height * 0.12f), 0.3f, 1.0f));
+	SCR_DrawChevron(x, y, unit);
+	Draw_SetUIOpacity(1);
 }
 
 /* Who leads apart from the viewer. False if there is nobody else. */

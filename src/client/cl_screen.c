@@ -2177,6 +2177,19 @@ SCR_ProjectMarker(const refdef_t *view, const vec3_t origin, int *x, int *y)
 	return true;
 }
 
+/* Outlined, pointing down at x, y. */
+static void
+SCR_DrawChevron(int x, int y, int unit)
+{
+	for (int border = 1; border >= 0; --border)
+	{
+		int size = (2 + 2 * border) * unit;
+		for (int i = -4; i <= 4; ++i)
+			Draw_Fill(x + i * unit - size / 2, y - (abs(i) + 2 + border) * unit,
+				size, size, border ? 0 : PP_UI_BRASS);
+	}
+}
+
 /* Draw after the world so the last survivor is marked even outside the
  * viewer's visible map area. Off-screen targets use the HUD bearing. */
 void
@@ -2193,14 +2206,7 @@ SCR_DrawSurvivorMarker(const refdef_t *view, const short *stats, float scale)
 	int unit = Q_max(1, (int)roundf(scale));
 	if (x - 6*unit < view->x || x + 6*unit > view->x + view->width ||
 		y - 7*unit < view->y || y + unit > view->y + view->height) return;
-	/* Outlined downward chevron. */
-	for (int border = 1; border >= 0; --border)
-	{
-		int size = (2 + 2 * border) * unit;
-		for (int i = -4; i <= 4; ++i)
-			Draw_Fill(x + i * unit - size / 2, y - (abs(i) + 2 + border) * unit,
-				size, size, border ? 0 : PP_UI_BRASS);
-	}
+	SCR_DrawChevron(x, y, unit);
 }
 
 void

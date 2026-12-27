@@ -3712,6 +3712,7 @@ SS_RenderSlotView(int slot_index, float stereo_separation)
 	R_RenderFrame(&refdef);
 	CL_PerfEndView(slot_index, &refdef);
 	SCR_DrawSurvivorMarker(&refdef, ps->stats, SS_GetViewportScale(viewport, SCR_GetHUDScale()));
+	SCR_DrawHillMarker(&refdef, ps, SS_GetViewportScale(viewport, SCR_GetHUDScale()));
 	int rescue_target = ps->stats[STAT_COOP_TEAMMATE];
 	if (ps->stats[STAT_COOP_RESCUE] > 0 && rescue_target > 0)
 	{

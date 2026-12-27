@@ -134,6 +134,7 @@ CL_MonsterChangeAge(const centity_t *ent, int now)
 void SCR_DrawRescueMarker(const refdef_t *view, const centity_t *teammate,
 	int serverframe, float lerp, float scale);
 void SCR_DrawSurvivorMarker(const refdef_t *view, const short *stats, float scale);
+void SCR_DrawHillMarker(const refdef_t *view, const player_state_t *ps, float scale);
 
 typedef struct
 {

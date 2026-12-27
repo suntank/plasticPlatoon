@@ -726,6 +726,38 @@ static void match_setup(int width, int height, const char *goal)
     Q_strlcpy(cl.clientinfo[3].name, "Mia", sizeof(cl.clientinfo[3].name));
 }
 
+/* Above the flag, through walls, and only for someone on the way there. */
+static void test_hill_marker(void)
+{
+    short *stats = cl.frame.playerstate.stats;
+    refdef_t view = {.width = 1920, .height = 1080, .fov_x = 90, .fov_y = 90, .viewangles = {0, -90, 0}};
+    struct { int stat, value; qboolean drawn; } marker[] = {{STAT_FRAGS, 0, true}, {STAT_OBJECTIVE_B + 1, 1, false},
+        {STAT_HEALTH, 0, false}, {STAT_SPECTATOR, 1, false}, {STAT_LAYOUTS, LAYOUT_DEATHMATCH | 1, false},
+        {STAT_MATCH_MODE, MATCH_DEATHMATCH, false}, {STAT_OBJECTIVE_A + 1, 400, false}};
+
+    match_setup(1920, 1080, "100 0 1");
+    stats[STAT_MATCH_MODE] = MATCH_HILL;
+    stats[STAT_LAYOUTS] = LAYOUT_DEATHMATCH;
+    stats[STAT_OBJECTIVE_A] = 0;
+    stats[STAT_OBJECTIVE_A + 1] = -400;
+    stats[STAT_OBJECTIVE_A + 2] = 200;
+    for (int i = 0; i < ARRLEN(marker); ++i)
+    {
+        short before = stats[marker[i].stat];
+        stats[marker[i].stat] = marker[i].value;
+        fills = 0;
+        SCR_DrawHillMarker(&view, &cl.frame.playerstate, 3);
+        assert(!fills == !marker[i].drawn && ui_opacity == 1);
+        stats[marker[i].stat] = before;
+    }
+    /* A server that says nothing about the match gets no new drawing. */
+    Q_strlcpy(cl.configstrings[CS_MATCH_GOAL], "", MAX_QPATH);
+    fills = 0;
+    SCR_DrawHillMarker(&view, &cl.frame.playerstate, 3);
+    assert(!fills);
+    puts("Flag marker: drawn on the way, gone at the flag, for the dead and for spectators");
+}
+
 static void test_match_table(void)
 {
     static const int sizes[][2] = {{1920, 1080}, {3840, 2160}, {1366, 768}, {1280, 1024}, {1280, 720},
@@ -865,9 +897,11 @@ static void test_match_hud(void)
     stats[STAT_OBJECTIVE_TIME] = 50;
     stats[STAT_OBJECTIVE_A + 1] = stats[STAT_OBJECTIVE_B + 1] = 0;
     stats[STAT_OBJECTIVE_A] = 400;
-    /* Nothing where the score card says enough. */
+    /* Nothing where the marker or the score card says enough. */
     STRIP(MATCH_DEATHMATCH, 0, "");
     STRIP(MATCH_DEATHMATCH, TEAMS, "");
+    STRIP(MATCH_HILL, 0, "");
+    STRIP(MATCH_HILL, TEAMS, "");
     stats[STAT_OBJECTIVE] = PP_TEAM_GREEN << 4 | FLAG_TAKEN << 2;
     stats[STAT_OBJECTIVE_B] = -400;
     STRIP(MATCH_CTF, TEAMS, "GHOMERTAKENBEHIND");
@@ -1144,6 +1178,7 @@ int main(void)
     test_climbing_claw();
     test_tank_hud();
     test_monstrosity();
+    test_hill_marker();
     test_match_table();
     test_match_death();
     test_match_hud();
