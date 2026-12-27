@@ -675,6 +675,8 @@ M_Popup(void)
 	}
 }
 
+static void M_Main_Draw(void);
+
 #include "play_tile.inc"
 
 /*
@@ -759,6 +761,12 @@ MainPlayerName(void *unused)
 	return PlayerName_Shown();
 }
 
+static const char *
+MainOtherGames(void *unused)
+{
+	return PlayTile_OtherGames();
+}
+
 static void
 InitMainMenu(void)
 {
@@ -769,6 +777,7 @@ InitMainMenu(void)
 		void (*callback)(void *);
 	} main_row_t;
 	static const main_row_t first_screen[] = {
+		{"Play", NULL, PlayFunc},
 		{"Multiplayer", "Local & network play", MultiplayerFunc},
 		{"New game / saves", "Difficulty & saves", GameFunc},
 		{"Player", "Name & uniform", MainPlayerFunc},
@@ -826,6 +835,10 @@ InitMainMenu(void)
 			item->name = "Join match";
 			item->statusbar = "Return as a player";
 		}
+		if (actions == first_screen && actions[i].callback == MultiplayerFunc)
+		{
+			item->compact_value = MainOtherGames;
+		}
 		if (actions[i].callback == MainPlayerFunc)
 		{
 			item->compact_value = MainPlayerName;
@@ -847,15 +860,21 @@ M_Main_Draw(void)
 	float title_scale;
 
 	int spacing = compact ? (s_main.nitems > 8 ? 16 : s_main.nitems > 7 ? 17 : 19) : 24;
+	/* The first row of the first screen is a tile. Its height is part of the
+	 * layout, never of what it says, so that no row moves under a finger. */
+	const menucommon_s *first = s_main.items[0];
+	qboolean has_tile = first->callback == PlayFunc;
+	float tile = has_tile ? PlayTile_Height(compact, spacing) : spacing;
+	float head = compact ? (has_tile ? 34 : 62) : 70;
 	scale = fminf(scale, fminf(viddef.width / (compact ? 238.0f : 400.0f),
-		viddef.height / Q_max(224.0f, 88.0f + s_main.nitems * spacing)));
+		viddef.height / Q_max(224.0f, head + 18 + tile + (s_main.nitems - 1) * spacing)));
 	glyph = Q_max(1, (int)(scale * 8));
 	scale = glyph / 8.0f;
 	title_scale = (compact ? 2.0f : 3.0f) * scale;
 	panel = 21 * glyph;
 	row_height = spacing * scale;
 	x = compact ? 10 * scale : viddef.width / 15;
-	y = (viddef.height - (int)(88 * scale) - s_main.nitems * row_height) / 2;
+	y = (viddef.height - (int)((head + 18 + tile) * scale) - (s_main.nitems - 1) * row_height) / 2;
 
 	Draw_Fill(x, y, 22 * scale, Q_max(1, (int)(2 * scale)), PP_UI_BRASS);
 	if (paused)
@@ -864,11 +883,27 @@ M_Main_Draw(void)
 			"MATCH MENU" : "MISSION PAUSED";
 		DrawAltStringScaled(x + 30 * scale, y - 3 * scale, label, scale);
 	}
-	DrawStringScaled(x, y + 12 * scale, "PLASTIC", title_scale);
-	DrawStringScaled(x, y + (compact ? 34 : 38) * scale, "PLATOON", title_scale);
-	y += (compact ? 62 : 70) * scale;
+	if (compact && has_tile)
+	{
+		title_scale = fminf(title_scale, (viddef.width - 2 * x) / (15 * 8.0f));
+		DrawStringScaled(x, y + 8 * scale, "PLASTIC PLATOON", title_scale);
+	}
+	else
+	{
+		DrawStringScaled(x, y + 12 * scale, "PLASTIC", title_scale);
+		DrawStringScaled(x, y + (compact ? 34 : 38) * scale, "PLATOON", title_scale);
+	}
+	y += head * scale;
+	if (has_tile)
+	{
+		int width = compact ? viddef.width - 2 * x : 31 * glyph;
 
-	for (int i = 0; i < s_main.nitems; i++, y += row_height)
+		M_PointerRow(&s_main, 0, x, y, width, tile * scale);
+		PlayTile_Draw(x, y, width, tile * scale - Q_max(1, (int)(2 * scale)), scale, focus == first);
+		y += tile * scale;
+	}
+
+	for (int i = has_tile; i < s_main.nitems; i++, y += row_height)
 	{
 		const menucommon_s *item = s_main.items[i];
 		qboolean selected = item == focus;
@@ -882,21 +917,22 @@ M_Main_Draw(void)
 			DrawAltStringScaled(x + panel - 12 * scale, y + (row_height - glyph) / 2, ">", scale);
 		}
 		DrawStringScaled(x + 7 * scale, y + (row_height - glyph) / 2, item->name, scale);
-		if (item->compact_value)
+		const char *value = item->compact_value ? item->compact_value((void *)item) : NULL;
+		if (value)
 		{
-			const char *value = item->compact_value((void *)item);
-			int columns = Q_min((int)strlen(value), 17 - (int)strlen(item->name));
+			int size = item->callback == MultiplayerFunc ? Q_max(8, glyph * 2 / 3) : glyph;
+			int columns = Q_min((int)strlen(value), (panel - (int)(strlen(item->name) + 3) * glyph) / size);
 
-			Page_Text(x + panel - (columns + (selected ? 2 : 1)) * glyph,
-				y + (row_height - glyph) / 2, glyph, columns, value, true);
+			Page_Text(x + panel - columns * size - (selected ? 2 : 1) * glyph,
+				y + (row_height - size) / 2, size, columns, value, true);
 		}
 	}
 
-	if (s_main_note || (focus && focus->statusbar))
+	const char *hint = s_main_note ? s_main_note : has_tile && focus == first ? PlayTile_Hint() :
+		focus ? focus->statusbar : NULL;
+	if (hint)
 	{
-		int hint_y = y + (int)(8 * scale);
-
-		DrawAltStringScaled(x, hint_y, s_main_note ? s_main_note : focus->statusbar, scale);
+		DrawAltStringScaled(x, y + (int)(8 * scale), hint, scale);
 	}
 }
 
@@ -928,19 +964,6 @@ M_Menu_Main_f(void)
 	}
 }
 
-/* Without a game there is nothing to go back to. The last menu closed, the
- * connection dropped or a game failed to start: show the first screen, not
- * the bare console. The console key still opens the console. */
-void
-M_KeepFirstScreen(void)
-{
-	if (cls.state == ca_disconnected && cls.key_dest == key_game && !cls.disable_screen &&
-		!Com_ServerState() && cl.cinematictime <= 0)
-	{
-		M_Menu_Main_f();
-	}
-}
-
 /*
  * MULTIPLAYER MENU
  */
@@ -965,8 +988,7 @@ static void
 Multiplayer_UpdateRows(void)
 {
 	qboolean split = SS_IsSplitScreenSelected();
-	s_join_network_server_action.generic.name = SS_GetTransport() == SS_TRANSPORT_INTERNET ?
-		" join network server" : " find LAN servers";
+	s_join_network_server_action.generic.y = split ? 40 : 28;
 	s_start_network_server_action.generic.name = split ? " set up split-screen" : " configure session";
 	s_multiplayer_menu.nitems = 0;
 	Menu_AddItem(&s_multiplayer_menu, &s_play_mode_box);
@@ -975,9 +997,9 @@ Multiplayer_UpdateRows(void)
 	{
 		Menu_AddItem(&s_multiplayer_menu, &s_split_lan_box);
 	}
-	else
+	Menu_AddItem(&s_multiplayer_menu, &s_join_network_server_action);
+	if (!split)
 	{
-		Menu_AddItem(&s_multiplayer_menu, &s_join_network_server_action);
 		Menu_AddItem(&s_multiplayer_menu, &s_player_setup_action);
 		Menu_AddItem(&s_multiplayer_menu, &s_customize_options_action);
 	}
@@ -1026,6 +1048,19 @@ StartNetworkServerFunc(void *unused)
 }
 
 static void
+M_StartGameHere(void *unused)
+{
+	/* The multiplayer page may be open below. Keep it in step. */
+	SS_SetTransport(SS_TRANSPORT_LOCAL);
+	if (s_multiplayer_menu.nitems)
+	{
+		s_play_mode_box.curvalue = SS_TRANSPORT_LOCAL - SS_FIRST_TRANSPORT;
+		Multiplayer_UpdateRows();
+	}
+	M_Menu_StartServer_f();
+}
+
+static void
 SplitScreenMenuBlockedMessage(const char *message)
 {
 	m_popup_string = (char *)message;
@@ -1060,7 +1095,7 @@ Multiplayer_MenuInit(void)
 	s_join_network_server_action.generic.flags = QMF_LEFT_JUSTIFY;
 	s_join_network_server_action.generic.x = 0;
 	s_join_network_server_action.generic.y = 28;
-	s_join_network_server_action.generic.name = " join network server";
+	s_join_network_server_action.generic.name = " find a game";
 	s_join_network_server_action.generic.callback = JoinNetworkServerFunc;
 
 	s_start_network_server_action.generic.type = MTYPE_ACTION;
@@ -5035,231 +5070,9 @@ M_Menu_SaveGame_f(void)
 	M_PushMenu(&s_savegame_menu);
 }
 
-/*
- * JOIN SERVER MENU
- */
-
-#define MAX_LOCAL_SERVERS 8
-
-static menuframework_s s_joinserver_menu;
-static menuseparator_s s_joinserver_server_title;
-static menuaction_s s_joinserver_search_action;
-static menuaction_s s_joinserver_address_book_action;
-static menuaction_s s_joinserver_server_actions[MAX_LOCAL_SERVERS];
-
 #ifdef PP_VR
 #include "vr_join.inc"
 #endif
-
-int m_num_servers;
-#define NO_SERVER_STRING "<no server>"
-
-/* network address */
-static netadr_t local_server_netadr[MAX_LOCAL_SERVERS];
-
-/* user readable information */
-static char local_server_names[MAX_LOCAL_SERVERS][80];
-static char local_server_netadr_strings[MAX_LOCAL_SERVERS][80];
-
-void
-M_AddToServerList(netadr_t adr, char *info)
-{
-	const char *s;
-	int i;
-
-	if (m_num_servers == MAX_LOCAL_SERVERS)
-	{
-		return;
-	}
-
-	while (*info == ' ')
-	{
-		info++;
-	}
-
-	s = NET_AdrToString(adr);
-
-	/* ignore if duplicated */
-	for (i = 0; i < m_num_servers; i++)
-	{
-		if (!strcmp(local_server_names[i], info) &&
-			!strcmp(local_server_netadr_strings[i], s))
-		{
-			return;
-		}
-	}
-
-	local_server_netadr[m_num_servers] = adr;
-	Q_strlcpy(local_server_names[m_num_servers], info,
-			sizeof(local_server_names[m_num_servers]));
-	Q_strlcpy(local_server_netadr_strings[m_num_servers], s,
-			sizeof(local_server_netadr_strings[m_num_servers]));
-	m_num_servers++;
-}
-
-static int join_server_index;
-
-static void
-JoinServer_Connect(void)
-{
-	Cbuf_AddText(va("connect %s\n", NET_AdrToString(local_server_netadr[join_server_index])));
-	M_ForceMenuOff();
-}
-
-static void
-JoinServerFunc(void *self)
-{
-	int index;
-
-	index = (int)((menuaction_s *)self - s_joinserver_server_actions);
-
-	if (Q_stricmp(local_server_names[index], NO_SERVER_STRING) == 0)
-	{
-		return;
-	}
-
-	if (index >= m_num_servers)
-	{
-		return;
-	}
-
-	join_server_index = index;
-	NameCard_Ask(JoinServer_Connect);
-}
-
-static void
-AddressBookFunc(void *self)
-{
-	M_Menu_AddressBook_f();
-}
-
-static void
-SearchLocalGames(void)
-{
-	int i;
-
-	m_num_servers = 0;
-
-	for (i = 0; i < MAX_LOCAL_SERVERS; i++)
-	{
-		strcpy(local_server_names[i], NO_SERVER_STRING);
-		local_server_netadr_strings[i][0] = '\0';
-	}
-
-	m_popup_string = "Searching for local servers. This\n"
-					 "could take up to a minute, so\n"
-					 "please be patient.";
-	m_popup_endtime = cls.realtime + 2000;
-#ifndef PP_VR
-	M_Popup();
-
-	/* the text box won't show up unless we do a buffer swap */
-	R_EndFrame();
-#endif
-
-	/* send out info packets */
-	CL_PingServers_f();
-}
-
-static void
-SearchLocalGamesFunc(void *self)
-{
-	SearchLocalGames();
-}
-
-static void
-JoinServer_MenuInit(void)
-{
-	int i;
-	float scale = SCR_GetMenuScale();
-
-	s_joinserver_menu.x = (int)(viddef.width * 0.50f) - 120 * scale;
-	s_joinserver_menu.nitems = 0;
-
-	s_joinserver_address_book_action.generic.type = MTYPE_ACTION;
-	s_joinserver_address_book_action.generic.name = "address book";
-	s_joinserver_address_book_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_joinserver_address_book_action.generic.x = 0;
-	s_joinserver_address_book_action.generic.y = 0;
-	s_joinserver_address_book_action.generic.callback = AddressBookFunc;
-
-	s_joinserver_search_action.generic.type = MTYPE_ACTION;
-	s_joinserver_search_action.generic.name = "refresh server list";
-	s_joinserver_search_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_joinserver_search_action.generic.x = 0;
-	s_joinserver_search_action.generic.y = 10;
-	s_joinserver_search_action.generic.callback = SearchLocalGamesFunc;
-	s_joinserver_search_action.generic.statusbar = "search for servers";
-
-	s_joinserver_server_title.generic.type = MTYPE_SEPARATOR;
-	s_joinserver_server_title.generic.name = "connect to...";
-	s_joinserver_server_title.generic.y = 30;
-	s_joinserver_server_title.generic.x = 80 * scale;
-
-	for (i = 0; i < MAX_LOCAL_SERVERS; i++)
-	{
-		s_joinserver_server_actions[i].generic.type = MTYPE_ACTION;
-		s_joinserver_server_actions[i].generic.name = local_server_names[i];
-		s_joinserver_server_actions[i].generic.flags = QMF_LEFT_JUSTIFY;
-		s_joinserver_server_actions[i].generic.x = 0;
-		s_joinserver_server_actions[i].generic.y = 40 + i * 10;
-		s_joinserver_server_actions[i].generic.callback = JoinServerFunc;
-		s_joinserver_server_actions[i].generic.statusbar =
-			local_server_netadr_strings[i];
-	}
-
-#ifdef PP_VR
-	static menuaction_s join_by_ip = {.generic = {
-		.type = MTYPE_ACTION, .name = "join by IP", .flags = QMF_LEFT_JUSTIFY,
-		.callback = VR_JoinOpen, .statusbar = "Enter a server address with Touch"
-	}};
-	s_joinserver_address_book_action.generic.y += 10;
-	s_joinserver_search_action.generic.y += 10;
-	Menu_AddItem(&s_joinserver_menu, &join_by_ip);
-#endif
-	Menu_AddItem(&s_joinserver_menu, &s_joinserver_address_book_action);
-	Menu_AddItem(&s_joinserver_menu, &s_joinserver_server_title);
-	Menu_AddItem(&s_joinserver_menu, &s_joinserver_search_action);
-
-	for (i = 0; i < 8; i++)
-	{
-		Menu_AddItem(&s_joinserver_menu, &s_joinserver_server_actions[i]);
-	}
-
-	Menu_Center(&s_joinserver_menu);
-
-	SearchLocalGames();
-}
-
-static void
-JoinServer_MenuDraw(void)
-{
-	M_Banner("m_banner_join_server");
-	s_joinserver_menu.title = "JOIN A GAME";
-	Menu_Draw(&s_joinserver_menu);
-	M_Popup();
-}
-
-static const char *
-JoinServer_MenuKey(int key)
-{
-	if (m_popup_string)
-	{
-		m_popup_string = NULL;
-		return NULL;
-	}
-	return Default_MenuKey(&s_joinserver_menu, key);
-}
-
-static void
-M_Menu_JoinServer_f(void)
-{
-	JoinServer_MenuInit();
-	s_joinserver_menu.draw = JoinServer_MenuDraw;
-	s_joinserver_menu.key  = JoinServer_MenuKey;
-
-	M_PushMenu(&s_joinserver_menu);
-}
 
 /*
  * START SERVER MENU
@@ -7017,6 +6830,18 @@ AddressBook_SaveField(const menufield_s *field)
 }
 
 #include "address_keyboard.inc"
+
+static void
+Play_PromptPassword(void)
+{
+	Keyboard_Open("Password", "", 32, KB_TEXT, true, Play_PasswordGiven);
+	if (!Keyboard_Wanted(0))
+	{
+		/* Typed on real keys, so Enter has to mean done. */
+		keyboard.cursor = KB_ACTION_ROW * KB_COLS + KB_SAVE * Keyboard_Span(KB_ACTION_ROW);
+	}
+}
+
 #include "rules_editor.inc"
 
 static void
@@ -8273,6 +8098,8 @@ M_Init(void)
 {
 	Cvar_Get("sv_ruleset", "standard", CVAR_ARCHIVE);
 	Cvar_Get("name_chosen", "0", CVAR_ARCHIVE);
+	Cvar_Get("cl_last_server", "", CVAR_ARCHIVE);
+	Cvar_Get("cl_last_server_name", "", CVAR_ARCHIVE);
 	Cmd_AddCommand("playermodels", ListModels_f);
 
 	Cmd_AddCommand("menu_main", M_Menu_Main_f);
@@ -8360,6 +8187,7 @@ M_UsesPointer(void)
 		m_active.draw == Multiplayer_MenuDraw || m_active.draw == StartServer_MenuDraw ||
 		m_active.draw == Playlist_Draw || m_active.draw == DMOptions_MenuDraw ||
 		m_active.draw == RulesEditor_Draw || m_active.draw == NameCard_Draw ||
+		m_active.draw == Joining_Draw || m_active.draw == FindGame_Draw ||
 		m_active.draw == Keyboard_Draw);
 }
 
@@ -8437,7 +8265,7 @@ M_Draw(void)
 	{
 		Draw_Fill(0, 0, viddef.width, viddef.height, 0);
 	}
-	else if (cls.state == ca_disconnected)
+	else if (cls.state == ca_disconnected || cls.state == ca_connecting || M_IsJoining())
 	{
 		M_DrawMenuBackground();
 		if (m_active.draw != M_Main_Draw && !Menu_IsCompact())

@@ -6068,7 +6068,8 @@ SCR_UpdateScreen(void)
 				SCR_DrawCinematic();
 			}
 		}
-		else if (cls.state == ca_disconnected && cls.key_dest == key_menu)
+		else if (cls.key_dest == key_menu &&
+			(cls.state == ca_disconnected || cls.state == ca_connecting || M_IsJoining()))
 		{
 			R_EndWorldRenderpass();
 			M_Draw();
