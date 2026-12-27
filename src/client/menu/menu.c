@@ -657,7 +657,7 @@ InitMainMenu(void)
 	static const main_row_t first_screen[] = {
 		{"Play", NULL, PlayFunc},
 		{"Multiplayer", "Local & network play", MultiplayerFunc},
-		{"New game / saves", "Difficulty & saves", GameFunc},
+		{"Campaign", "Missions, difficulty & saves", GameFunc},
 		{"Player", "Name & uniform", MainPlayerFunc},
 		{"Options & controls", "Sound, input & aim", OptionsFunc},
 		{"Display settings", "Video & performance", VideoFunc},
@@ -668,7 +668,7 @@ InitMainMenu(void)
 		{"Collection", "Skins & all unlocks", CollectionFunc},
 		{"Quartermaster", "Gear for your next spawn", MatchQuartermasterFunc},
 		{"Spectate match", "Follow players and bots", SpectatorToggleFunc},
-		{"New game / saves", "Difficulty & saves", GameFunc},
+		{"Campaign & saves", "Save, load or start over", GameFunc},
 		{"Multiplayer", "Local & network play", MultiplayerFunc},
 		{"Options & controls", "Sound, input & aim", OptionsFunc},
 		{"Display settings", "Video & performance", VideoFunc},
@@ -4265,15 +4265,15 @@ M_Menu_Mods_f(void)
 
 
 static menuframework_s s_game_menu;
-static menuaction_s s_easy_game_action;
-static menuaction_s s_medium_game_action;
-static menuaction_s s_hard_game_action;
-static menuaction_s s_hardp_game_action;
+static menuaction_s s_continue_game_action;
+static menulist_s s_new_game_box; /* with its difficulty */
 static menuaction_s s_load_game_action;
 static menuaction_s s_save_game_action;
 static menuaction_s s_credits_action;
 static menuaction_s s_mods_action;
-static menuseparator_s s_blankline;
+static char campaign_slot[MAX_QPATH], campaign_title[32];
+
+static const char *M_CompactSaveTitle(const char *comment);
 
 static void
 StartGame(void)
@@ -4290,35 +4290,45 @@ StartGame(void)
 	Cvar_SetValue("coop", 0);
 
 	Cbuf_AddText("loading ; killserver ; wait ; newgame\n");
+	game_starting = cls.realtime;
 	cls.key_dest = key_game;
 }
 
-static void
-EasyGameFunc(void *data)
+/* Looks for the mission someone stopped in. False if there is none. */
+static qboolean
+Campaign_FindSave(void)
 {
-	Cvar_ForceSet("skill", "0");
-	StartGame();
+	char comment[32];
+
+	campaign_slot[0] = campaign_title[0] = '\0';
+	if (!SV_NewestSoloSave(campaign_slot, sizeof(campaign_slot), comment, sizeof(comment)))
+	{
+		return false;
+	}
+	Q_strlcpy(campaign_title, M_CompactSaveTitle(comment), sizeof(campaign_title));
+	for (char *c = campaign_title; *c; ++c)
+	{
+		*c = toupper((unsigned char)*c); /* like the rest of the page */
+	}
+	return true;
+}
+
+static const char *
+Campaign_SaveTitle(void)
+{
+	return campaign_title[0] ? campaign_title : "WHERE YOU STOPPED";
 }
 
 static void
-MediumGameFunc(void *data)
+Campaign_Continue(void *unused)
 {
-	Cvar_ForceSet("skill", "1");
-	StartGame();
-}
-
-static void
-HardGameFunc(void *data)
-{
-	Cvar_ForceSet("skill", "2");
-	StartGame();
-}
-
-static void
-HardpGameFunc(void *data)
-{
-	Cvar_ForceSet("skill", "3");
-	StartGame();
+	if (SS_IsSessionActive())
+	{
+		SplitScreenMenuBlockedMessage("Exit the current split-screen match first.");
+		return;
+	}
+	Cbuf_AddText(va("load %s\n", campaign_slot));
+	M_ForceMenuOff();
 }
 
 static void
@@ -4346,101 +4356,110 @@ ModsFunc(void *unused)
 }
 
 static void
+Game_AddRow(menucommon_s *item, int type, const char *name, void (*callback)(void *))
+{
+	*item = (menucommon_s){
+		.type = type, .name = name, .callback = callback, .y = s_game_menu.nitems * 18,
+		.flags = type == MTYPE_ACTION ? QMF_LEFT_JUSTIFY : 0,
+	};
+	Menu_AddItem(&s_game_menu, item);
+}
+
+static void
 Game_MenuInit(void)
 {
-	Mods_NamesInit();
+	static const char *difficulties[] = {"Easy", "Medium", "Hard", "Hard+", NULL};
 
+	Mods_NamesInit();
 	s_game_menu.x = (int)(viddef.width * 0.50f);
 	s_game_menu.nitems = 0;
+	s_game_menu.cursor = 0;
 
-	s_easy_game_action.generic.type = MTYPE_ACTION;
-	s_easy_game_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_easy_game_action.generic.x = 0;
-	s_easy_game_action.generic.y = 0;
-	s_easy_game_action.generic.name = "easy";
-	s_easy_game_action.generic.callback = EasyGameFunc;
-
-	s_medium_game_action.generic.type = MTYPE_ACTION;
-	s_medium_game_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_medium_game_action.generic.x = 0;
-	s_medium_game_action.generic.y = 10;
-	s_medium_game_action.generic.name = "medium";
-	s_medium_game_action.generic.callback = MediumGameFunc;
-
-	s_hard_game_action.generic.type = MTYPE_ACTION;
-	s_hard_game_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_hard_game_action.generic.x = 0;
-	s_hard_game_action.generic.y = 20;
-	s_hard_game_action.generic.name = "hard";
-	s_hard_game_action.generic.callback = HardGameFunc;
-
-	s_hardp_game_action.generic.type = MTYPE_ACTION;
-	s_hardp_game_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_hardp_game_action.generic.x = 0;
-	s_hardp_game_action.generic.y = 30;
-	s_hardp_game_action.generic.name = "hard+";
-	s_hardp_game_action.generic.callback = HardpGameFunc;
-
-	s_blankline.generic.type = MTYPE_SEPARATOR;
-
-	s_load_game_action.generic.type = MTYPE_ACTION;
-	s_load_game_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_load_game_action.generic.x = 0;
-	s_load_game_action.generic.y = 50;
-	s_load_game_action.generic.name = "load game";
-	s_load_game_action.generic.callback = LoadGameFunc;
-
-	s_save_game_action.generic.type = MTYPE_ACTION;
-	s_save_game_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_save_game_action.generic.x = 0;
-	s_save_game_action.generic.y = 60;
-	s_save_game_action.generic.name = "save game";
-	s_save_game_action.generic.callback = SaveGameFunc;
-
-	s_credits_action.generic.type = MTYPE_ACTION;
-	s_credits_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_credits_action.generic.x = 0;
-	s_credits_action.generic.y = 70;
-	s_credits_action.generic.name = "credits";
-	s_credits_action.generic.callback = CreditsFunc;
-
-	Menu_AddItem(&s_game_menu, (void *)&s_easy_game_action);
-	Menu_AddItem(&s_game_menu, (void *)&s_medium_game_action);
-	Menu_AddItem(&s_game_menu, (void *)&s_hard_game_action);
-	Menu_AddItem(&s_game_menu, (void *)&s_hardp_game_action);
-	Menu_AddItem(&s_game_menu, (void *)&s_blankline);
-	Menu_AddItem(&s_game_menu, (void *)&s_load_game_action);
-	Menu_AddItem(&s_game_menu, (void *)&s_save_game_action);
-	Menu_AddItem(&s_game_menu, (void *)&s_credits_action);
-
-	if(nummods > 1)
+	/* Someone who plays right now sees where they are. */
+	if (cls.state == ca_disconnected && Campaign_FindSave())
 	{
-		s_mods_action.generic.type = MTYPE_ACTION;
-		s_mods_action.generic.flags = QMF_LEFT_JUSTIFY;
-		s_mods_action.generic.x = 0;
-		s_mods_action.generic.y = 90;
-		s_mods_action.generic.name = "mods";
-		s_mods_action.generic.callback = ModsFunc;
-
-		Menu_AddItem(&s_game_menu, (void *)&s_blankline);
-		Menu_AddItem(&s_game_menu, (void *)&s_mods_action);
+		Game_AddRow(&s_continue_game_action.generic, MTYPE_ACTION, "Continue", Campaign_Continue);
+		s_continue_game_action.generic.statusbar = campaign_title;
 	}
-
+	Game_AddRow(&s_new_game_box.generic, MTYPE_SPINCONTROL, "New game", NULL);
+	s_new_game_box.generic.statusbar = "LEFT/RIGHT: DIFFICULTY";
+	s_new_game_box.itemnames = difficulties;
+	s_new_game_box.curvalue = Q_clamp((int)Cvar_Get("skill", "1", CVAR_LATCH)->value, 0, 3);
+	Game_AddRow(&s_load_game_action.generic, MTYPE_ACTION, "Load a save", LoadGameFunc);
+	if (cls.state == ca_active)
+	{
+		Game_AddRow(&s_save_game_action.generic, MTYPE_ACTION, "Save this game", SaveGameFunc);
+	}
+	Game_AddRow(&s_credits_action.generic, MTYPE_ACTION, "Credits", CreditsFunc);
+	if (nummods > 1)
+	{
+		Game_AddRow(&s_mods_action.generic, MTYPE_ACTION, "Mods", ModsFunc);
+	}
 	Menu_Center(&s_game_menu);
+}
+
+static void
+Game_RowWords(const void *item, const char **title, const char **what, char *value, size_t size)
+{
+	value[0] = 0;
+	if (item == &s_continue_game_action)
+	{
+		*title = "CONTINUE";
+		*what = Campaign_SaveTitle();
+	}
+	else if (item == &s_new_game_box)
+	{
+		/* The first mission saves by itself, over the last one. */
+		*title = "NEW GAME";
+		*what = s_game_menu.items[0] == &s_continue_game_action ? "STARTS OVER AND REPLACES THE AUTOSAVE" :
+			"FROM THE ARMY BASE, MISSION BY MISSION";
+		Com_sprintf(value, size, "< %s >", s_new_game_box.itemnames[s_new_game_box.curvalue]);
+	}
+	else if (item == &s_load_game_action)
+	{
+		*title = "LOAD A SAVE";
+		*what = "QUICKSAVE, AUTOSAVE AND YOUR OWN";
+	}
+	else if (item == &s_save_game_action)
+	{
+		*title = "SAVE THIS GAME";
+		*what = "TO COME BACK TO THIS MOMENT";
+	}
+	else if (item == &s_credits_action)
+	{
+		*title = "CREDITS";
+		*what = "WHO MADE THIS GAME";
+	}
+	else
+	{
+		*title = "MODS";
+		*what = "OTHER GAMES ON THIS COMPUTER";
+	}
 }
 
 static void
 Game_MenuDraw(void)
 {
-	M_Banner("m_banner_game");
 	Menu_AdjustCursor(&s_game_menu, 1);
-	s_game_menu.title = "NEW GAME & SAVES";
-	Menu_Draw(&s_game_menu);
+	s_game_menu.title = "CAMPAIGN";
+	if (Menu_IsCompact())
+	{
+		Menu_Draw(&s_game_menu);
+		return;
+	}
+	Page_DrawMenu(&s_game_menu, Game_RowWords);
 }
 
 static const char *
 Game_MenuKey(int key)
 {
+	/* Left and right only choose. A callback would start the game on those too. */
+	if (Key_GetMenuKey(key) == K_ENTER && Menu_ItemAtCursor(&s_game_menu) == &s_new_game_box)
+	{
+		Cvar_ForceSet("skill", va("%d", s_new_game_box.curvalue));
+		StartGame();
+		return menu_move_sound;
+	}
 	return Default_MenuKey(&s_game_menu, key);
 }
 

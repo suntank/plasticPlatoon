@@ -1755,6 +1755,10 @@ Play_RememberServer(void)
 	Cvar_Set("cl_last_server", address);
 }
 
+/* A new campaign clears the old game away and waits before it loads. That
+ * moment without a game is no reason to show the first screen. */
+static int game_starting = -10000;
+
 /* Once for each picture, before it is drawn. */
 void
 M_Frame(void)
@@ -1782,7 +1786,10 @@ M_Frame(void)
 		 * screen, not the bare console. The console key still opens that. */
 		if (cls.state == ca_disconnected)
 		{
-			M_Menu_Main_f();
+			if (cls.realtime - game_starting > 2000)
+			{
+				M_Menu_Main_f();
+			}
 		}
 		else if (cls.state == ca_connecting)
 		{

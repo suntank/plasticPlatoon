@@ -8,7 +8,7 @@ enter `map pp_sandstorm`.
 
 ## Green Army base
 
-Choose New Game to start in the four-bed barracks. You can also use
+Choose Campaign, New game to start in the four-bed barracks. You can also use
 `exec sandstorm_briefing_solo.cfg` or `exec sandstorm_briefing_coop.cfg`.
 In a local split-screen co-op session, use `map pp_sandstorm_briefing`.
 To start the campaign, leave the barracks and turn right. Follow the gold

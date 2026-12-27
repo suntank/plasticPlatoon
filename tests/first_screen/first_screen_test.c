@@ -121,6 +121,22 @@ static netadr_t known_id;
 qboolean CL_KnowsPlayerId(netadr_t adr) { return NET_CompareAdr(adr, known_id); }
 void CL_Disconnect(void) { cls.state = ca_disconnected; M_ForceMenuOff(); }
 
+/* What the campaign page needs from the rest of the game. */
+cvar_t *Cvar_ForceSet(const char *name, char *value) { return Cvar_Set(name, value); }
+void Cvar_SetValue(const char *name, float value) { Cvar_Set(name, va("%g", value)); }
+char **FS_ListMods(int *count) { static char *mods[] = {"baseq2"}; *count = 1; return mods; }
+static const char *saved_slot, *saved_comment;
+qboolean SV_NewestSoloSave(char *slot, size_t slot_size, char *title, size_t title_size)
+{
+	if (!saved_slot)
+	{
+		return false;
+	}
+	Q_strlcpy(slot, saved_slot, slot_size);
+	Q_strlcpy(title, saved_comment, title_size);
+	return true;
+}
+
 static const char *account_full, *account_login;
 qboolean
 Sys_RandomBytes(void *buffer, size_t size)
@@ -677,6 +693,58 @@ JoinTest(void)
 	puts("PLAY joins the game in the picture");
 }
 
+static void
+CampaignTest(void)
+{
+	/* The campaign asks how hard. Left and right only choose. */
+	Fresh("");
+	GameFunc(NULL);
+	assert(m_active.draw == Game_MenuDraw && !command[0]);
+	assert(strstr(Screen(), "CAMPAIGN|NEW GAME|FROM THE ARMY BASE, MISSION BY MISSION|< Medium >|LOAD A SAVE|"));
+	assert(!strstr(drawn, "CONTINUE|") && !strstr(drawn, "SAVE THIS GAME|"));
+	M_Keydown(K_LEFTARROW);
+	assert(!command[0] && strstr(Screen(), "< Easy >|"));
+	M_Keydown(K_ENTER);
+	assert(strstr(command, "newgame") && !strcmp(Cvar_VariableString("skill"), "0"));
+	/* No menu over the mission while it loads, but one if it never does. */
+	Wait(1000);
+	assert(cls.key_dest == key_game && !m_menudepth);
+	Wait(1500);
+	assert(m_active.draw == M_Main_Draw);
+	Cvar_Set("skill", "");
+
+	/* Whoever stopped somewhere goes on there, and still can start over. */
+	saved_slot = "quick";
+	saved_comment = "19:05 12/25  Sandbox Assault";
+	Fresh("");
+	GameFunc(NULL);
+	assert(strstr(Screen(), "CAMPAIGN|CONTINUE|SANDBOX ASSAULT|NEW GAME|STARTS OVER AND REPLACES THE AUTOSAVE|"));
+	M_Keydown(K_ENTER);
+	assert(!strcmp(command, "load quick\n"));
+
+	/* The page fits every screen, with and without a save. */
+	const int sizes[][2] = {{1920, 1080}, {320, 240}, {240, 240}, {640, 480}, {800, 1280}, {3840, 2160}, {1280, 720}};
+	for (int i = 0; i < 2 * ARRLEN(sizes); ++i)
+	{
+		viddef.width = sizes[i / 2][0];
+		viddef.height = sizes[i / 2][1];
+		saved_slot = i & 1 ? "save0" : NULL;
+		saved_comment = "ENTERING A mission with a name th";
+		Fresh("");
+		GameFunc(NULL);
+		for (int row = 0; row < 6; ++row)
+		{
+			M_Keydown(K_DOWNARROW);
+			Screen();
+		}
+	}
+	viddef.width = 1920;
+	viddef.height = 1080;
+	saved_slot = NULL;
+	M_ForceMenuOff();
+	puts("The campaign page starts, continues and never starts by accident");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -687,5 +755,6 @@ main(int argc, char **argv)
 	ReplyTest();
 	ChoiceTest();
 	JoinTest();
+	CampaignTest();
 	return 0;
 }
