@@ -337,6 +337,10 @@ static void test_secondary_gameplay_bindings(void)
 	keybindings[K_BTN_BACK] = "inven";
 	assert(SS_HandleGameplayKey(K_BTN_BACK, true));
 	assert(!strcmp(sent_command, "inven") && !p2->scoreboard_down);
+	/* The hold-to-see key: a pad always shows the shared scores. */
+	keybindings[K_BTN_BACK] = "+scores";
+	assert(SS_HandleGameplayKey(K_BTN_BACK, true) && p2->scoreboard_down);
+	assert(SS_HandleGameplayKey(K_BTN_BACK, false) && !p2->scoreboard_down);
 	/* A keyboard assigned to player 2 uses its movement and inventory binds. */
 	assert(SS_AssignSlotDevice(1, 1));
 	event_gamepad = -1;
@@ -351,6 +355,17 @@ static void test_secondary_gameplay_bindings(void)
 	assert(!p2->forward_down && !p2->moveleft_down);
 	assert(SS_HandleGameplayKey(K_TAB, true));
 	assert(!strcmp(sent_command, "inven") && !p2->scoreboard_down);
+	/* The same key is the inventory in the campaign and the scores in a match. */
+	keybindings[K_TAB] = "+scores";
+	sent_command[0] = 0;
+	assert(SS_HandleGameplayKey(K_TAB, true));
+	assert(!strcmp(sent_command, "inven") && !p2->scoreboard_down);
+	assert(SS_HandleGameplayKey(K_TAB, false));
+	cl.frame.playerstate.stats[STAT_LAYOUTS] |= LAYOUT_DEATHMATCH;
+	sent_command[0] = 0;
+	assert(SS_HandleGameplayKey(K_TAB, true) && p2->scoreboard_down && !sent_command[0]);
+	assert(SS_HandleGameplayKey(K_TAB, false) && !p2->scoreboard_down);
+	cl.frame.playerstate.stats[STAT_LAYOUTS] = 0;
 	keybindings['x'] = "custom_alias";
 	before = transmitted;
 	assert(SS_HandleGameplayKey('x', true));

@@ -1425,7 +1425,7 @@ M_Menu_Keys_f(void)
 
 char *multiplayer_key_bindnames[][2] =
 {
-	{"score", "score"},
+	{"+scores", "scores (hold)"},
 	{"messagemode", "chat"},
 	{"messagemode2", "team chat"},
 	{"wave 1", "wave 1"},
@@ -1627,7 +1627,7 @@ char *controller_bindnames[][2] =
 	{"+walk", "hold to walk"},
 	{"ultimate", "use ultimate"},
 #ifdef PP_VR
-	{"score", "score"},
+	{"+scores", "scores (hold)"},
 #endif
 	{"quickgrenade", "quick grenade"},
 	{"cyclegrenade", "cycle throwables"},

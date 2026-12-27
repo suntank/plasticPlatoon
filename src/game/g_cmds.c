@@ -627,12 +627,25 @@ Cmd_Score_f(edict_t *ent)
 	ent->client->showinventory = false;
 	ent->client->showhelp = false;
 
-	if (!deathmatch->value && !coop->value)
+	/* The awards take the place of the scores, and the dead always see them. */
+	if ((!deathmatch->value && !coop->value) ||
+		(deathmatch->value && (level.intermissiontime || ent->deadflag)))
 	{
 		return;
 	}
 
-	if (ent->client->showscores)
+	/* "score 1" shows and "score 0" hides them, for a key that is held.
+	 * Older clients send it bare. */
+	qboolean show = !ent->client->showscores;
+	if (deathmatch->value && gi.argc() > 1)
+	{
+		show = strcmp(gi.argv(1), "0") != 0;
+		if (show == ent->client->showscores)
+		{
+			return;
+		}
+	}
+	if (!show)
 	{
 		ent->client->showscores = false;
 		return;

@@ -5169,6 +5169,12 @@ SS_HandleGameplayKey(int key, qboolean down)
 	}
 
 	binding = SS_SlotBinding(slot, key);
+	if (binding && !strcmp(binding, "+scores"))
+	{
+		/* Outside a match this key is the inventory, on a pad the scores. */
+		binding = device_index >= 2 || (cl.frame.playerstate.stats[STAT_LAYOUTS] & LAYOUT_DEATHMATCH) ?
+			"score" : "inven";
+	}
 	if (binding && (!strcmp(binding, "score") || !strcmp(binding, "cmd score")))
 	{
 		slot->scoreboard_down = down;

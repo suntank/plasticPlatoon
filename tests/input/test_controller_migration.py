@@ -39,7 +39,7 @@ class ControllerMigrationTest(unittest.TestCase):
             self.assertIn('"TRIG_LEFT" = "+ads"', output)
             self.assertIn('"SHOULDR_RIGHT" = "quickgrenade"', output)
             saved = config.read_text()
-            self.assertIn('set pp_controller_bindings "6"', saved)
+            self.assertIn('set pp_controller_bindings "7"', saved)
             self.assertIn('bind F12 "screenshot"', saved)
             self.assertIn('bind TRIG_RIGHT "+attack"', saved)
             self.assertIn('bind h "cyclegrenade"', saved)
@@ -50,7 +50,7 @@ class ControllerMigrationTest(unittest.TestCase):
                 'BTN_NORTH': 'ultimate', 'SHOULDR_LEFT': 'weapprev',
                 'STICK_LEFT': '+walk', 'STICK_RIGHT': 'cyclegrenade',
                 'DP_UP': 'invuse', 'DP_DOWN': 'inven',
-                'DP_LEFT': 'weapprev', 'DP_RIGHT': 'weapnext', 'BTN_BACK': 'score',
+                'DP_LEFT': 'weapprev', 'DP_RIGHT': 'weapnext', 'BTN_BACK': '+scores',
             }.items():
                 self.assertIn(f'bind {key} "{command}"', saved)
             # Normal shutdown/restart retains the upgraded bindings.
@@ -76,7 +76,7 @@ class ControllerMigrationTest(unittest.TestCase):
                               'bind TRIG_RIGHT "+use"\n')
             output = launch()
             self.assertIn('"BTN_SOUTH" = "+moveup"', output)
-            self.assertIn('"BTN_BACK" = "score"', output)
+            self.assertIn('"BTN_BACK" = "+scores"', output)
             self.assertIn('"TRIG_RIGHT" = "+use"', output)
             self.assertNotIn('"TRIG_LEFT" = "+ads"', output)
             # An existing custom layout is also preserved on first upgrade.
@@ -110,6 +110,26 @@ class ControllerMigrationTest(unittest.TestCase):
             config.write_text('unbindall\nset pp_controller_bindings "5"\nbind F12 "help"\n')
             launch()
             self.assertIn('bind F12 "help"', config.read_text())
+            # Tab shows the scores while held. The inventory moves to I, once.
+            def upgraded(binds):
+                config.write_text('unbindall\nset pp_controller_bindings "6"\n' + binds)
+                launch()
+                return config.read_text()
+            saved = upgraded('bind TAB "inven"\nbind DP_DOWN "inven"\nbind BTN_BACK "score"\n')
+            for line in ('bind TAB "+scores"', 'bind i "inven"', 'bind BTN_BACK "+scores"', 'bind DP_DOWN "inven"'):
+                self.assertIn(line, saved)
+            config.write_text(saved.replace('bind i "inven"\n', ''))
+            launch()
+            self.assertNotIn('bind i ', config.read_text())
+            saved = upgraded('bind TAB "+use"\nbind BTN_BACK "wave"\n')
+            self.assertIn('bind TAB "+use"', saved)
+            self.assertIn('bind BTN_BACK "wave"', saved)
+            self.assertNotIn('bind i ', saved)
+            saved = upgraded('bind TAB "inven"\nbind i "+use"\n')
+            self.assertIn('bind TAB "+scores"', saved)
+            self.assertIn('bind i "+use"', saved)
+            saved = upgraded('bind TAB "inven"\nbind k "inven"\n')
+            self.assertNotIn('bind i ', saved)
 
 
 if __name__ == '__main__':

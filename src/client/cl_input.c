@@ -90,6 +90,10 @@ static kbutton_t in_gb_up, in_gb_down, in_gb_left, in_gb_right, in_gb_modifier;
 static kbutton_t in_gb_grenade;
 static qboolean gb_crouched;
 
+/* Holding the key shows the scores. The server opens and closes them. */
+static kbutton_t in_scores;
+static qboolean scores_opened; /* by this key, not with the older toggle */
+
 static int in_impulse;
 static qboolean in_ultimate;
 
@@ -673,6 +677,82 @@ IN_UseUp(void)
 	KeyUp(&in_use);
 }
 
+static qboolean
+CL_InMatch(void)
+{
+	return cls.state == ca_active && (cl.frame.playerstate.stats[STAT_LAYOUTS] & LAYOUT_DEATHMATCH);
+}
+
+static void
+IN_ScoresDown(void)
+{
+	KeyDown(&in_scores);
+	/* The campaign has no scores to hold: the same keys do what they always did. */
+	if (cls.state == ca_active && !CL_InMatch())
+	{
+		int key = (int)strtol(Cmd_Argv(1), (char **)NULL, 10);
+		MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
+		MSG_WriteString(&cls.netchan.message, key >= K_JOY_FIRST_BTN ? "score" : "inven");
+	}
+}
+
+static void
+IN_ScoresUp(void)
+{
+	KeyUp(&in_scores);
+}
+
+qboolean
+CL_ScoresHeld(void)
+{
+	return (in_scores.state & 1) && cls.key_dest == key_game;
+}
+
+/* The key is up again, but the server's answer is still on its way. */
+qboolean
+CL_ScoresReleased(void)
+{
+	return scores_opened && !CL_ScoresHeld();
+}
+
+/* Compare what is held with what the server shows, instead of sending each
+ * press: that survives a respawn and a map change with the key down. */
+static void
+CL_UpdateScores(void)
+{
+	static int asked_at;
+	static qboolean asked;
+	const short *stats = cl.frame.playerstate.stats;
+	qboolean held = CL_ScoresHeld(), shown = (stats[STAT_LAYOUTS] & 1) != 0;
+	unsigned int waited = (unsigned int)(cls.realtime - asked_at);
+
+	/* Dead, the server shows them anyway. */
+	if (!CL_InMatch() || cl.attractloop || SS_IsSessionActive() ||
+		(stats[STAT_LAYOUTS] & (LAYOUT_DM_AWARDS | LAYOUT_QUARTERMASTER)) ||
+		(stats[STAT_HEALTH] <= 0 && !stats[STAT_SPECTATOR]))
+	{
+		return;
+	}
+	if (shown == held || (!held && !scores_opened))
+	{
+		if (!held && !shown && waited > 1000)
+		{
+			scores_opened = false;
+		}
+		return;
+	}
+	/* Older servers toggle, so the same request needs time for its answer. */
+	if (waited < (held == asked ? 1000 : 300))
+	{
+		return;
+	}
+	asked = held;
+	asked_at = cls.realtime;
+	scores_opened = true;
+	MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
+	MSG_WriteString(&cls.netchan.message, held ? "score 1" : "score 0");
+}
+
 static void
 IN_Impulse(void)
 {
@@ -1067,6 +1147,8 @@ CL_InitInput(void)
 	Cmd_AddCommand("-ads", IN_ADSUp);
 	Cmd_AddCommand("+use", IN_UseDown);
 	Cmd_AddCommand("-use", IN_UseUp);
+	Cmd_AddCommand("+scores", IN_ScoresDown);
+	Cmd_AddCommand("-scores", IN_ScoresUp);
 	Cmd_AddCommand("impulse", IN_Impulse);
 	Cmd_AddCommand("ultimate", IN_Ultimate);
 	Cmd_AddCommand("+klook", IN_KLookDown);
@@ -1215,6 +1297,29 @@ CL_InitInput(void)
 			Key_SetBinding(K_F12, "screenshot");
 		}
 		Cvar_Set("pp_controller_bindings", "6");
+	}
+	if (Cvar_Get("pp_controller_bindings", "0", CVAR_ARCHIVE)->value < 7)
+	{
+		if (keybindings[K_TAB] && !strcmp(keybindings[K_TAB], "inven"))
+		{
+			qboolean reachable = false;
+
+			Key_SetBinding(K_TAB, "+scores");
+			/* A pad button is no help at the keyboard. */
+			for (int key = 0; key < K_JOY_FIRST_BTN; key++)
+			{
+				reachable |= keybindings[key] && !strcmp(keybindings[key], "inven");
+			}
+			if (!reachable && (!keybindings['i'] || !keybindings['i'][0]))
+			{
+				Key_SetBinding('i', "inven");
+			}
+		}
+		if (keybindings[K_BTN_BACK] && !strcmp(keybindings[K_BTN_BACK], "score"))
+		{
+			Key_SetBinding(K_BTN_BACK, "+scores");
+		}
+		Cvar_Set("pp_controller_bindings", "7");
 	}
 }
 
@@ -1477,6 +1582,8 @@ CL_SendCmd(void)
 
 		return;
 	}
+
+	CL_UpdateScores();
 
 	/* send a userinfo update if needed */
 	if (userinfo_modified)
