@@ -1019,6 +1019,10 @@ void Progress_Shutdown(void);
 void Progress_Frag(const edict_t *player);
 void Progress_MatchEnd(void);
 qboolean Progress_BestLines(const edict_t *viewer, char first[32], char second[32]);
+#define QM_THINGS 192 /* everything the shop can sell, in groups of 32 from 32 on */
+int QM_OwnedLevel(const gclient_t *client, int thing);
+void QM_ProgressWords(const gclient_t *client, const int recent[2], char *owned, size_t owned_size,
+	char *next, size_t next_size, int *cost);
 qboolean Progress_BagsEnabled(void);
 qboolean Progress_BagPlayer(const edict_t *player);
 unsigned Progress_BagStyle(const edict_t *player);

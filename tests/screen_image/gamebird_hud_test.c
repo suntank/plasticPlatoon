@@ -58,6 +58,8 @@ void S_StartSound(vec3_t origin, int entnum, int entchannel, struct sfx_s *sfx, 
 static qboolean scores_held, scores_released;
 qboolean CL_ScoresHeld(void) { return scores_held; }
 qboolean CL_ScoresReleased(void) { return scores_released; }
+static const char *arrival;
+const char *M_ArrivalLine(void) { return arrival; }
 void Draw_SetUIOpacity(float opacity)
 {
     assert(opacity >= 0.f && opacity <= 1.f);
@@ -948,6 +950,7 @@ static void test_match_hud(void)
             stats[STAT_GRENADE_ICON] = stats[STAT_AMMO_ICON] = 2;
             stats[STAT_ARMOR] = stats[STAT_AMMO] = 200;
             stats[STAT_GRENADES] = 50;
+            arrival = "YOU OWN EVERYTHING. 2000000000 SPRUES. WWWWWWWWW";
             assert(SCR_DrawMatchHUD(&cl.frame.playerstate, SCR_GetHUDScale()));
             SCR_DrawCornerBar(&cl.frame.playerstate, SCR_GetHUDScale());
             check_letters();
@@ -956,6 +959,7 @@ static void test_match_hud(void)
         }
     }
     check_bounds = strings_too = false;
+    arrival = NULL;
 
     /* The longest name never runs into its score, which is drawn before it. */
     for (int i = 0; i < ARRLEN(sizes); ++i)

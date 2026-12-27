@@ -2879,6 +2879,11 @@ SS_BuildSlotUserinfo(ss_local_player_t *slot)
 	/* Split-screen views match events by server frame number, so every slot
 	   stays on the 10 Hz stream whatever rate the server runs at. */
 	Info_RemoveKey(slot->userinfo, "cl_updaterate");
+	if (slot != &ss_state.slots[0])
+	{
+		/* The first screen and its progress belong to the first player. */
+		Info_RemoveKey(slot->userinfo, "pp_play");
+	}
 	/* Always override the primary player's preference, even for Auto. */
 	char voice[2] = { '0' + slot->profile.voice, 0 };
 	Info_SetValueForKey(slot->userinfo, "pp_voice", voice);

@@ -834,6 +834,7 @@ M_Main_Key(int key)
 void
 M_Menu_Main_f(void)
 {
+	Progress_FirstScreen();
 	InitMainMenu();
 
 	s_main.draw = M_Main_Draw;

@@ -875,6 +875,12 @@ SCR_DrawMatchHUD(const player_state_t *ps, float scale)
 	{
 		y += line;
 	}
+	const char *arrival = M_ArrivalLine();
+	if (arrival)
+	{
+		SCR_DrawStrip(arrival, x, y, width, scale);
+		y += line;
+	}
 	SCR_DrawScoreCard(ps, cl.playernum, right, beside ? margin : y, scale);
 	return true;
 }

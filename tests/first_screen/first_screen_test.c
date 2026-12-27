@@ -118,6 +118,23 @@ qboolean NET_CompareAdr(netadr_t a, netadr_t b)
 	return a.type == b.type && a.ip[3] == b.ip[3] && a.port == b.port;
 }
 static netadr_t known_id;
+static char noted[1024];
+static int writes;
+qboolean CL_ReadProgress(netadr_t adr, char *text, int size)
+{
+	Q_strlcpy(text, adr.ip[3] == 1 ? noted : "", size);
+	return *text != 0;
+}
+void CL_WriteProgress(netadr_t adr, const char *text)
+{
+	assert(adr.ip[3] == 1);
+	++writes;
+	Q_strlcpy(noted, text, sizeof(noted));
+}
+static const char *arguments[12];
+static int argument_count;
+int Cmd_Argc(void) { return argument_count; }
+char *Cmd_Argv(int arg) { return (char *)(arg < argument_count ? arguments[arg] : ""); }
 qboolean CL_KnowsPlayerId(netadr_t adr) { return NET_CompareAdr(adr, known_id); }
 void CL_Disconnect(void) { cls.state = ca_disconnected; M_ForceMenuOff(); }
 
@@ -583,6 +600,139 @@ ChoiceTest(void)
 	puts("The first screen shows the right game");
 }
 
+static const char *own_best = "0";
+
+static void
+Tell(const char *owned, const char *sprues, const char *next, const char *cost, const char *best, const char *by)
+{
+	const char *args[] = {"pp_progress", owned, sprues, next, cost, own_best, "60", best, "380", by};
+
+	memcpy(arguments, args, sizeof(args));
+	argument_count = ARRLEN(args);
+	Play_Cmd_Progress();
+}
+
+static void
+Arrive(void)
+{
+	Fresh("10.1.1.1:27910");
+	cls.netchan.remote_address = Address("10.1.1.1:27910");
+	cls.state = ca_connected;
+	M_ForceMenuOff();
+	M_Frame();
+	memset(&cl.frame.playerstate, 0, sizeof(cl.frame.playerstate));
+	cl.frame.playerstate.stats[STAT_HEALTH] = 100;
+}
+
+static void
+See(const char *line, int time)
+{
+	for (int i = 0; i < time; i += 100)
+	{
+		const char *shown = M_ArrivalLine();
+
+		if (line ? !shown || strcmp(line, shown) : shown != NULL)
+		{
+			fprintf(stderr, "arrival at %d: %s\n", i, shown ? shown : "nothing");
+			abort();
+		}
+		cls.realtime += 100;
+	}
+}
+
+static void
+ProgressTest(void)
+{
+	/* A new player only hears what there is to beat. */
+	noted[0] = 0;
+	Arrive();
+	Tell("", "50", "Item Magnet", "50", "14", "Theo");
+	See("TO BEAT: 14 KILLS, BY Theo", 4700);
+	for (int i = 0; i < 5; ++i)
+	{
+		cls.realtime += 200;
+		M_ArrivalLine();
+	}
+	See(NULL, 1000);
+
+	own_best = "5";
+	/* Written now and then, and when the match ends. */
+	writes = 0;
+	cls.state = ca_active;
+	M_Frame();
+	assert(writes == 1);
+	Tell("Parachute,Item Magnet,Salvage,+2", "90", "Bandolier I", "125", "14", "Theo");
+	M_Frame();
+	assert(writes == 1);
+	M_SaveProgress();
+	assert(writes == 2);
+
+	/* The next evening, before and after joining. */
+	Fresh("10.1.1.1:27910");
+	assert(progress.tall);
+	People("10.1.1.1:27910", 1, "Treehouse", 1, 6);
+	assert(strstr(Screen(), "YOU HAVE Parachute, Item Magnet, +3|"));
+	assert(strstr(drawn, "90 SPRUES. Bandolier I IS 35 AWAY|") && !strstr(drawn, "TO BEAT"));
+	Answer("10.1.1.1:27910", "Treehouse pp_k 1/12\n\\pp\\1\\people\\1\\bots\\6\\free\\5\\keep\\30\\map\\Kitchen"
+		"\\best\\17\\time\\62\\by\\Mia\nTheo\n");
+	assert(strstr(Screen(), "TO BEAT: 17 KILLS IN 1:02, BY Mia|"));
+	viddef.width = 320;
+	viddef.height = 240;
+	assert(strstr(Screen(), "Theo IS PLAYING, AND 6 BOTS|90 SPRUES. Bandolier I IS 35 AWAY|TO BEAT: 17 KILLS IN 1:02, Mia|"));
+	viddef.width = 1920;
+	viddef.height = 1080;
+	/* Not for another server, and not once the server has forgotten us. */
+	progress.shown.saved -= 31 * 86400.0;
+	assert(!strstr(Screen(), "YOU HAVE"));
+	Fresh("10.1.1.1:27910");
+	Wait(1100);
+	People("10.1.1.2:27910", 2, "Attic", 1, 6);
+	assert(strstr(Screen(), "Attic") && !strstr(drawn, "YOU HAVE"));
+	Arrive();
+	Tell("Parachute", "130", "Bandolier I", "125", "0", "");
+	See("Bandolier I IS READY TO BUY", 4700);
+	for (int i = 0; i < 5; ++i)
+	{
+		cls.realtime += 200;
+		M_ArrivalLine();
+	}
+	See(NULL, 1000);
+	Arrive();
+	Tell("Parachute", "130", "", "0", "3", "Theo");
+	cl.frame.playerstate.stats[STAT_LAYOUTS] = LAYOUT_QUARTERMASTER;
+	See(NULL, 9000); /* waits behind the shop */
+	cl.frame.playerstate.stats[STAT_LAYOUTS] = 0;
+	See("YOU OWN EVERYTHING. 130 SPRUES.", 4000);
+
+	/* Not believed: from the server, then from a damaged file. */
+	play_progress_t before = progress.now;
+	Tell("x", "-1", "y", "1", "1", "z");
+	Tell("x", "1", "y", "1e3", "1", "z");
+	Tell("x", "99999999999", "y", "1", "1", "z");
+	Tell("x", "1", "y", "1", "100000", "z");
+	Tell("x", "", "y", "1", "1", "z");
+	argument_count = 9;
+	Play_Cmd_Progress();
+	assert(!memcmp(&before, &progress.now, sizeof(before)));
+	Tell("\x01\"\\,,,,++,+99999999999999,a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q", "1", "", "1", "1", "\n");
+	assert(!progress.now.best);
+	char line[64];
+	for (int columns = 0; columns < 64; ++columns)
+	{
+		Progress_Owned(&progress.now, line, columns);
+	}
+	static const char *const bad[] = {"1", "2 5 \"a\" 1 \"b\" 1 1 1 1 1 \"c\"\n", "1 nan \"a\" 1 \"b\" 1 1 1 1 1 \"c\"",
+		"1 5 \"a\" 1 \"b\" 1 1 1 1", "1 5 \"a", "\"\"\"\"\"\"\"", "1 5 \"a\" x \"b\" 1 1 1 1 1 \"c\""};
+	for (int i = 0; i < ARRLEN(bad); ++i)
+	{
+		Q_strlcpy(noted, bad[i], sizeof(noted));
+		Fresh("10.1.1.1:27910");
+		assert(!progress.tall);
+		Screen();
+	}
+	puts("What we own and what there is to beat greet a returning player");
+}
+
 static void
 JoinTest(void)
 {
@@ -877,6 +1027,7 @@ main(int argc, char **argv)
 	EscapeTest();
 	ReplyTest();
 	ChoiceTest();
+	ProgressTest();
 	JoinTest();
 	AloneTest();
 	return 0;

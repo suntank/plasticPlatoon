@@ -29,6 +29,7 @@
 #include "../client/sound/header/local.h"
 
 #include <errno.h>
+#include "../common/header/pp_localfile.h"
 
 void CL_ParseStatusMessage(void);
 void CL_WriteConfiguration(void);
@@ -166,6 +167,42 @@ CL_KnowsPlayerId(netadr_t adr)
 		fclose(file);
 	}
 	return file != NULL;
+}
+
+/* The last thing the server said about our progress, for the first screen. */
+qboolean
+CL_ReadProgress(netadr_t adr, char *text, int size)
+{
+	char path[MAX_OSPATH + 64];
+	size_t length;
+	FILE *file;
+
+	CL_ProfilePath(adr, "last", path, sizeof(path));
+	file = fopen(path, "rb");
+	if (!file)
+	{
+		return false;
+	}
+	length = fread(text, 1, size - 1, file);
+	text[length] = '\0';
+	fclose(file);
+	return length > 0;
+}
+
+void
+CL_WriteProgress(netadr_t adr, const char *text)
+{
+	char path[MAX_OSPATH + 64], tmp[MAX_OSPATH + 72];
+	FILE *file;
+
+	CL_ProfilePath(adr, "last", path, sizeof(path));
+	Com_sprintf(tmp, sizeof(tmp), "%s.tmp", path);
+	file = fopen(tmp, "wb");
+	if (file)
+	{
+		fputs(text, file);
+		PP_CommitFile(file, tmp, path);
+	}
 }
 
 /* A separate, random guest ID per destination host. Different ports on
@@ -405,6 +442,7 @@ CL_Disconnect(void)
 	{
 		return;
 	}
+	M_SaveProgress();
 
 	if (cl_timedemo && cl_timedemo->value)
 	{

@@ -672,6 +672,7 @@ CL_InitLocal(void)
 	Cvar_Get("password", "", CVAR_USERINFO);
 	Cvar_Get("spectator", "0", CVAR_USERINFO);
 	Cvar_FullSet("pp_tips", "1", CVAR_USERINFO | CVAR_NOSET);
+	Cvar_FullSet("pp_play", "1", CVAR_USERINFO | CVAR_NOSET); /* understands pp_progress */
 
 	cl_vwep = Cvar_Get("cl_vwep", "1", CVAR_ARCHIVE);
 

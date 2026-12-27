@@ -1942,6 +1942,20 @@ SCR_DrawSpruesHUD(const player_state_t *ps, int right, int y, float scale, qbool
 		true, scale, compact ? scale * 0.5f : scale);
 }
 
+/* One line on a dark strip at the top of a view. */
+static void
+SCR_DrawStrip(const char *label, int x, int y, int width, float scale)
+{
+	int len = strlen(label);
+	int glyph = Q_min((width - 8) / (len + 1), Q_max(6, (int)(8 * scale)));
+	if (glyph < 4) return;
+	int w = (len + 1) * glyph;
+	x += (width - w) / 2;
+	Draw_Fill(x, y, w, glyph * 3 / 2, PP_UI_SURFACE);
+	Draw_Fill(x, y + glyph * 3 / 2, w, 1, PP_UI_BRASS);
+	DrawStringScaled(x + glyph / 2, y + glyph / 4, label, glyph / 8.0f);
+}
+
 static qboolean SCR_MatchStripHidden(const player_state_t *ps);
 
 /* False if there is nothing to say. */
@@ -2015,14 +2029,7 @@ SCR_DrawObjective(const player_state_t *ps, int x, int y, int width, float scale
 			yaw < 25 || yaw > 335 ? "AHEAD" : yaw < 145 ? "LEFT" : yaw > 215 ? "RIGHT" : "BEHIND";
 		Q_strlcat(label, va("  %s%s", direction, delta[2] > 80 ? " UP" : delta[2] < -80 ? " DOWN" : ""), sizeof(label));
 	}
-	int len = strlen(label);
-	int glyph = Q_min((width - 8) / (len + 1), Q_max(6, (int)(8 * scale)));
-	if (glyph < 4) return false;
-	int w = (len + 1) * glyph;
-	x += (width - w) / 2;
-	Draw_Fill(x, y, w, glyph * 3 / 2, PP_UI_SURFACE);
-	Draw_Fill(x, y + glyph * 3 / 2, w, 1, PP_UI_BRASS);
-	DrawStringScaled(x + glyph / 2, y + glyph / 4, label, glyph / 8.0f);
+	SCR_DrawStrip(label, x, y, width, scale);
 	return true;
 }
 
@@ -4803,6 +4810,15 @@ SCR_DrawStats(void)
 			SCR_DrawObjective(ps, 0, (int)(6 * scale) +
 				((ps->stats[STAT_LAYOUTS] & LAYOUT_TEAM_DEATHMATCH) ? Q_max(16, (int)(16 * scale)) : 0),
 				viddef.width, badges);
+			const char *arrival = M_ArrivalLine();
+			if (arrival)
+			{
+				int strip = Q_max(6, (int)(8 * badges)) * 3 / 2 + Q_max(2, (int)(2 * badges));
+
+				SCR_DrawStrip(arrival, 0, (int)(6 * scale) + (ps->stats[STAT_MATCH_MODE] ? strip : 0) +
+					((ps->stats[STAT_LAYOUTS] & LAYOUT_TEAM_DEATHMATCH) ? Q_max(16, (int)(16 * scale)) : 0),
+					viddef.width, badges);
+			}
 		}
 		if (ps->stats[STAT_LAYOUTS] & LAYOUT_RESPAWN_SHOP)
 		{

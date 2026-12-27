@@ -70,7 +70,8 @@ SV_InfoPeople(char *out, size_t size)
 {
 	static unsigned int id;
 	const char *password = Cvar_VariableString("password");
-	char map[MAX_QPATH], name[MAX_QPATH];
+	char map[MAX_QPATH], name[MAX_QPATH], best[96] = "";
+	int keep = 0, frags = 0, seconds = 0, start = 0;
 	int people = 0, bots = 0, places = 0, named = 0;
 
 	/* One server answers on several addresses. The ID tells it apart. */
@@ -90,9 +91,16 @@ SV_InfoPeople(char *out, size_t size)
 			cl->bot ? bots++ : people++;
 		}
 	}
+	/* The game keeps "<days> <frags> <seconds> <name>" there. */
+	const char *record = Cvar_VariableString("sv_dm_best");
+	if (sscanf(record, "%d %d %d %n", &keep, &frags, &seconds, &start) == 3 && frags > 0 && start)
+	{
+		SV_InfoValue(name, 16, record + start);
+		Com_sprintf(best, sizeof(best), "\\best\\%d\\time\\%d\\by\\%s", frags, seconds, name);
+	}
 	SV_InfoValue(map, sizeof(map), sv.configstrings[CS_NAME][0] ? sv.configstrings[CS_NAME] : sv.name);
-	Com_sprintf(out, size, "\\pp\\1\\sid\\%08x\\people\\%d\\bots\\%d\\free\\%d\\pw\\%d\\map\\%s\n",
-		id, people, bots, places, *password && strcmp(password, "none") ? 1 : 0, map);
+	Com_sprintf(out, size, "\\pp\\1\\sid\\%08x\\people\\%d\\bots\\%d\\free\\%d\\pw\\%d\\keep\\%d\\map\\%s%s\n",
+		id, people, bots, places, *password && strcmp(password, "none") ? 1 : 0, keep, map, best);
 	for (int i = 0; i < maxclients->value && named < 8; i++)
 	{
 		const client_t *cl = &svs.clients[i];

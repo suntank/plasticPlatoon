@@ -1,4 +1,5 @@
-/* The best round of a progress group. Run in a temporary cwd. */
+/* The best round of a progress group, and what a player hears about it and
+ * about the own progress. Run in a temporary cwd. */
 #include "../../src/game/header/local.h"
 #include <assert.h>
 #include <stdarg.h>
@@ -13,7 +14,7 @@ static const char *const ids[] = {
 static cvar_t on = {.value = 1};
 static edict_t players[4];
 static gclient_t clients[3];
-static char published[128], layout[2048], notes[4096];
+static char published[128], told[1024], layout[2048], notes[4096];
 static const char *rules = "league";
 
 static cvar_t *
@@ -42,8 +43,13 @@ Print(const char *fmt, ...)
 	va_end(ap);
 }
 static void Quiet(edict_t *ent, int level, const char *fmt, ...) {}
-static void WriteByte(int c) {}
-static void WriteString(char *text) { Q_strlcpy(layout, text, sizeof(layout)); }
+static int kind;
+static void WriteByte(int c) { kind = c; }
+static void
+WriteString(char *text)
+{
+	Q_strlcpy(kind == svc_stufftext ? told : layout, text, kind == svc_stufftext ? sizeof(told) : sizeof(layout));
+}
 static void Unicast(edict_t *ent, qboolean reliable) {}
 
 static void
@@ -87,6 +93,7 @@ Join(int slot, const char *name)
 	players[slot].inuse = true;
 	cl->pers.connected = true;
 	Q_strlcpy(cl->pers.netname, name, sizeof(cl->pers.netname));
+	Q_strlcpy(cl->pers.userinfo, "\\pp_play\\1", sizeof(cl->pers.userinfo));
 	Progress_Connect(&players[slot], ids[slot - 1]);
 	Progress_Begin(&players[slot]);
 }
@@ -123,6 +130,7 @@ TestRounds(void)
 	Join(1, "Theo");
 	Join(2, "Mia");
 	Join(3, "Finn");
+	assert(!strcmp(told, "pp_progress \"\" 90 \"Resupply\" 25 0 0 0 0 \"\"\n"));
 
 	/* Two frags are no record. The first real one is. */
 	Round(1, 2, 60);
@@ -295,14 +303,38 @@ TestProfile(void)
 	Progress_Init();
 	Join(1, "Theo");
 	assert(clients[0].quartermaster.progress.sprues == 90 && clients[0].loadout.owned_perks == 3);
+	if (strcmp(told, "pp_progress \"Item Magnet,Sprue Spree,Bandolier II\" 90 \"Resupply\" 25 0 0 0 0 \"\"\n"))
+	{
+		fprintf(stderr, "told: %s", told);
+		abort();
+	}
+
+	/* The newest purchase comes first, also after a restart. */
+	told[0] = 0;
+	level.framenum = 2000;
+	Progress_Frame();
+	assert(!told[0]); /* nothing new */
+	clients[0].quartermaster.progress.sprues = 10;
+	clients[0].loadout.owned_perks |= 1 << PERK_SALVAGE;
+	Progress_Frame();
+	assert(!strncmp(told, "pp_progress \"Salvage,Item Magnet,Sprue Spree,+1\" 10 ", 50));
+	clients[0].quartermaster.progress.tier[QM_BANDOLIER] = 3;
+	Progress_Frame();
+	assert(!strncmp(told, "pp_progress \"Bandolier III,Salvage,Item Magnet,+1\" 10 ", 52));
 	Round(1, 6, 33);
 	Progress_Disconnect(&players[1]);
 	assert(strstr(Read(profile), "\"best_round_frags\": 6") && strstr(Read(profile), "\"best_round_seconds\": 33"));
 	Join(1, "Theo");
-	assert(clients[0].loadout.owned_perks == 3 && !strcmp(published, "30 6 33 Theo"));
-	Round(1, 5, 20);
+	assert(strstr(told, "\"Bandolier III,Salvage,Item Magnet,+1\" 10 ") && strstr(told, " 6 33 6 33 \"Theo\"\n"));
+
+	/* An older client hears nothing, a guest neither. */
 	Progress_Disconnect(&players[1]);
-	assert(strstr(Read(profile), "\"best_round_frags\": 6"));
+	told[0] = 0;
+	memset(&clients[0], 0, sizeof(clients[0]));
+	Progress_Connect(&players[1], ids[0]);
+	Progress_Begin(&players[1]);
+	Progress_Frame();
+	assert(!told[0]);
 	Progress_Shutdown();
 
 	rules = "off";
@@ -311,9 +343,9 @@ TestProfile(void)
 	Round(1, 50, 10);
 	Progress_MatchEnd();
 	Corner(1, NULL, "");
-	assert(!published[0]);
+	assert(!published[0] && !told[0]);
 	Progress_Shutdown();
-	puts("Profiles: older ones load, the own best stays, no persistence no lines");
+	puts("Profiles: older ones load, purchases keep their order, no persistence no lines");
 }
 
 int

@@ -10,12 +10,12 @@ netadr_t net_from;
 static cvar_t players = {.value = 12}, title = {.string = "Treehouse"};
 cvar_t *maxclients = &players, *hostname = &title;
 
-static const char *version, *extra, *password = "";
+static const char *version, *extra, *password = "", *best = "";
 static char reply[4096];
 char *Cmd_Argv(int arg) { return (char *)(arg == 1 ? version : arg == 2 ? extra : "info"); }
 const char *Cvar_VariableString(const char *name)
 {
-	return !strcmp(name, "password") ? password : "";
+	return !strcmp(name, "password") ? password : !strcmp(name, "sv_dm_best") ? best : "";
 }
 qboolean Sys_RandomBytes(void *out, size_t size) { memset(out, 0x5a, size); return true; }
 void Netchan_OutOfBandPrint(int net_socket, netadr_t adr, char *format, ...)
@@ -68,9 +68,13 @@ main(void)
 	clients[3].state = cs_zombie;
 	password = "none";
 	Ask(now, "pp1");
-	assert(strstr(reply, "/12\n\\pp\\1\\sid\\5a5a5a5a\\people\\2\\bots\\1\\free\\8\\pw\\0\\"));
+	assert(strstr(reply, "/12\n\\pp\\1\\sid\\5a5a5a5a\\people\\2\\bots\\1\\free\\8\\pw\\0\\keep\\0\\map\\"));
 	assert(strstr(reply, "\\map\\Kitchen pw1;"));
-	assert(strstr(reply, "\nTheo\nNora\n") && !strstr(reply, "Bot"));
+	assert(strstr(reply, "\nTheo\nNora\n") && !strstr(reply, "Bot") && !strstr(reply, "best"));
+	best = "30 14 380 Finn the \\First";
+	assert(strstr(Ask(now, "pp1"), "\\keep\\30\\map\\Kitchen pw1;\\best\\14\\time\\380\\by\\Finn the First\nTheo\n"));
+	best = "30 0 0 ";
+	assert(strstr(Ask(now, "pp1"), "\\keep\\30\\") && !strstr(reply, "best"));
 	password = "secret";
 	assert(strstr(Ask(now, "pp1"), "\\pw\\1\\") && !strstr(reply, "secret"));
 
@@ -87,6 +91,8 @@ main(void)
 	}
 	Ask(now, "pp1");
 	assert(!strncmp(reply, old, strlen(old)) && !strncmp(reply + strlen(old), "\n\\pp\\1\\", 7));
+	best = "99999 99999 359999 WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW";
+	Ask(now, "pp1");
 	int lines = 0;
 	for (const char *c = reply; *c; ++c)
 	{

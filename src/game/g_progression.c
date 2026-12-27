@@ -44,6 +44,9 @@ typedef struct
 	int best_frags, best_seconds; /* own best round, zero before the first */
 	int last_frag;                /* level.framenum of this round's newest frag */
 	qboolean improved;            /* own best beaten in this round */
+	int recent[2];                /* newest purchases, see QM_ProgressWords */
+	byte levels[QM_THINGS];
+	char told[512];
 } profile_t;
 
 /* The best round of the group: most frags by one person, the faster one if
@@ -221,6 +224,8 @@ ReadProfile(profile_t *p, gclient_t *cl)
 		return false;
 	int best_frags = OptionalNumber(obj, "best_round_frags", BEST_MAX_FRAGS);
 	int best_seconds = OptionalNumber(obj, "best_round_seconds", BEST_MAX_SECONDS);
+	int recent[2] = {OptionalNumber(obj, "newest_purchase", QM_THINGS - 1),
+		OptionalNumber(obj, "older_purchase", QM_THINGS - 1)};
 
 	quartermaster_progress_t wallet = {0};
 	dm_loadout_t kit = {0};
@@ -265,6 +270,7 @@ ReadProfile(profile_t *p, gclient_t *cl)
 	memcpy(p->totals, totals, sizeof(totals));
 	p->best_frags = best_frags;
 	p->best_seconds = best_seconds;
+	memcpy(p->recent, recent, sizeof(recent));
 	return true;
 }
 
@@ -374,6 +380,8 @@ WriteProfile(profile_t *p, const gclient_t *cl)
 		fprintf(file, ",\n  \"%s\": %d", metrics[i], p->totals[i]);
 	if (p->best_frags)
 		fprintf(file, ",\n  \"best_round_frags\": %d,\n  \"best_round_seconds\": %d", p->best_frags, p->best_seconds);
+	if (p->recent[0])
+		fprintf(file, ",\n  \"newest_purchase\": %d,\n  \"older_purchase\": %d", p->recent[0], p->recent[1]);
 	collection_t *c = &p->collection;
 	int prestige = EarnedPrestige(c, cl);
 	qboolean has_collection = c->pellets > 0;
@@ -657,6 +665,43 @@ Progress_BestLines(const edict_t *viewer, char first[32], char second[32])
 	return true;
 }
 
+/* What a returning player sees before and after the first spawn. */
+static void
+Tell(int slot)
+{
+	profile_t *p = &profiles[slot];
+	edict_t *ent = g_edicts + slot + 1;
+	gclient_t *cl = game.clients + slot;
+	char owned[128], next[48], text[sizeof(p->told)];
+	int cost;
+	if (!p->lock)
+		return;
+	/* Remember the order of purchases, whichever page they came from. */
+	for (int i = 0; i < QM_THINGS; ++i)
+	{
+		int now = QM_OwnedLevel(cl, i);
+		if (now > p->levels[i] && p->told[0] && p->recent[0] != i)
+		{
+			p->recent[1] = p->recent[0];
+			p->recent[0] = i;
+		}
+		p->levels[i] = now;
+	}
+	QM_ProgressWords(cl, p->recent, owned, sizeof(owned), next, sizeof(next), &cost);
+	Com_sprintf(text, sizeof(text), "pp_progress \"%s\" %d \"%s\" %d %d %d %d %d \"%s\"\n", owned,
+		cl->quartermaster.progress.sprues, next, cost, p->best_frags, p->best_seconds,
+		records.best.frags, records.best.seconds, records.best.name);
+	if (!strcmp(text, p->told))
+		return;
+	Q_strlcpy(p->told, text, sizeof(p->told));
+	/* Old clients would print it as an unknown command. */
+	if (strcmp(Info_ValueForKey(cl->pers.userinfo, "pp_play"), "1"))
+		return;
+	gi.WriteByte(svc_stufftext);
+	gi.WriteString(text);
+	gi.unicast(ent, true);
+}
+
 static void
 Save(int slot)
 {
@@ -728,6 +773,7 @@ Progress_Begin(edict_t *ent)
 	gi.cprintf(ent, PRINT_HIGH, "Progress group %s. %d Sprues. Type mystats for totals.\n",
 		pp_rules.group, ent->client->quartermaster.progress.sprues);
 	Save(slot);
+	Tell(slot);
 }
 
 void
@@ -827,6 +873,8 @@ Progress_Frame(void)
 	/* Stagger checkpoints across ten seconds of simulation. */
 	for (int i = level.framenum % 100; i < game.maxclients; i += 100)
 		Save(i);
+	for (int i = level.framenum % 20; i < game.maxclients; i += 20)
+		Tell(i);
 	if (records.pending && level.framenum % 10 == 0)
 		SaveBest();
 }

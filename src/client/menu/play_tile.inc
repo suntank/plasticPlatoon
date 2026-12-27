@@ -59,6 +59,8 @@ Page_Row(menuframework_s *menu, int index, int x, int y, int width, int height, 
  * THE PLAYER'S NAME
  */
 
+#include <time.h>
+
 #define PLAYER_NAME_SIZE 16 /* The server keeps 15 characters. */
 
 static menuframework_s s_name_card;
@@ -392,6 +394,9 @@ typedef struct
 	qboolean password, other_version;
 	unsigned int sid;
 	int people, bots, free; /* PLAY_UNKNOWN if the server does not say. */
+	int keep;               /* Days until the server forgets a player, 0 = never. */
+	int best, seconds;      /* The best round there, 0 without one. */
+	char by[PLAYER_NAME_SIZE];
 	int named;
 	char name[32], map[32];
 	char names[MAX_PLAY_NAMES][PLAYER_NAME_SIZE];
@@ -533,6 +538,15 @@ Play_ParseReply(const char *reply, play_game_t *game)
 	game->people = people;
 	game->bots = bots;
 	game->free = places;
+	game->keep = Q_max(0, Play_Number(info, "keep", 99999));
+	game->best = Q_max(0, Play_Number(info, "best", 99999));
+	game->seconds = Q_max(0, Play_Number(info, "time", 359999));
+	const char *by = Info_ValueForKey(info, "by");
+	Play_Clean(game->by, sizeof(game->by), by, strlen(by));
+	if (!game->by[0])
+	{
+		game->best = 0;
+	}
 	game->password = Play_Number(info, "pw", 1) == 1;
 	const char *sid = Info_ValueForKey(info, "sid");
 	if (strlen(sid) == 8 && strspn(sid, "0123456789abcdef") == 8)
@@ -1093,6 +1107,295 @@ Play_Words(const play_game_t *game, play_words_t *words, int wide, int narrow)
 }
 
 /*
+ * WHAT WE OWN THERE
+ */
+
+typedef struct
+{
+	qboolean valid;
+	netadr_t adr;
+	double saved;      /* time() of the last word from the server */
+	char owned[128];   /* newest first, separated by commas, then "+n" */
+	char next[48];
+	int sprues, cost, own_best, best, seconds;
+	char by[PLAYER_NAME_SIZE];
+} play_progress_t;
+
+static struct
+{
+	play_progress_t now;     /* on the server we are on */
+	play_progress_t shown;   /* for the first screen, of the last server */
+	qboolean tall;           /* The tile keeps room for it. */
+	qboolean dirty, before;  /* not in the file yet; one existed when we came */
+	int written;
+	int arrival;             /* ms the lines of this visit have been seen, -1 = done */
+	int arrival_time;
+} progress = {.arrival = -1};
+
+static qboolean
+Progress_Number(const char *text, int max, int *value)
+{
+	size_t length = strlen(text);
+
+	if (!length || length > 10 || strspn(text, "0123456789") != length || strtod(text, NULL) > max)
+	{
+		return false;
+	}
+	*value = atoi(text);
+	return true;
+}
+
+/* The arguments of "pp_progress", from the server or from our own file. */
+static qboolean
+Progress_Parse(const char *const args[9], play_progress_t *out)
+{
+	play_progress_t p;
+	int own_seconds;
+
+	memset(&p, 0, sizeof(p));
+	if (!Progress_Number(args[1], INT_MAX, &p.sprues) || !Progress_Number(args[3], 999999, &p.cost) ||
+		!Progress_Number(args[4], 99999, &p.own_best) || !Progress_Number(args[5], 359999, &own_seconds) ||
+		!Progress_Number(args[6], 99999, &p.best) || !Progress_Number(args[7], 359999, &p.seconds))
+	{
+		return false;
+	}
+	Play_Clean(p.owned, sizeof(p.owned), args[0], strlen(args[0]));
+	Play_Clean(p.next, sizeof(p.next), args[2], strlen(args[2]));
+	Play_Clean(p.by, sizeof(p.by), args[8], strlen(args[8]));
+	if (!p.by[0])
+	{
+		p.best = 0;
+	}
+	p.valid = true;
+	*out = p;
+	return true;
+}
+
+void
+M_SaveProgress(void)
+{
+	const play_progress_t *p = &progress.now;
+
+	if (!progress.dirty)
+	{
+		return;
+	}
+	progress.dirty = false;
+	progress.written = cls.realtime;
+	CL_WriteProgress(p->adr, va("1 %.0f \"%s\" %d \"%s\" %d %d 0 %d %d \"%s\"\n", p->saved, p->owned,
+		p->sprues, p->next, p->cost, p->own_best, p->best, p->seconds, p->by));
+}
+
+static qboolean
+Progress_Load(netadr_t adr, play_progress_t *out)
+{
+	char text[512], words[11][128];
+	const char *args[9];
+	char *cursor = text, *end;
+	double saved;
+
+	memset(out, 0, sizeof(*out));
+	if (!CL_ReadProgress(adr, text, sizeof(text)))
+	{
+		return false;
+	}
+	for (int i = 0; i < ARRLEN(words); ++i)
+	{
+		Q_strlcpy(words[i], cursor ? COM_Parse(&cursor) : "", sizeof(words[i]));
+	}
+	saved = strtod(words[1], &end);
+	if (strcmp(words[0], "1") || *end || !(saved > 0 && saved < 1e11))
+	{
+		return false;
+	}
+	for (int i = 0; i < ARRLEN(args); ++i)
+	{
+		args[i] = words[i + 2];
+	}
+	if (!Progress_Parse(args, out))
+	{
+		return false;
+	}
+	out->adr = adr;
+	out->saved = saved;
+	return true;
+}
+
+static void
+Play_Cmd_Progress(void)
+{
+	netadr_t adr = cls.netchan.remote_address;
+	play_progress_t p, old;
+	const char *args[9];
+
+	if (cls.state < ca_connected || Cmd_Argc() != 10)
+	{
+		return;
+	}
+	for (int i = 0; i < ARRLEN(args); ++i)
+	{
+		args[i] = Cmd_Argv(i + 1);
+	}
+	if (!Progress_Parse(args, &p))
+	{
+		return;
+	}
+	p.adr = adr;
+	p.saved = (double)time(NULL);
+	if (!progress.now.valid || !NET_CompareAdr(progress.now.adr, adr))
+	{
+		progress.before = Progress_Load(adr, &old);
+		progress.written = cls.realtime - 10000;
+	}
+	progress.now = p;
+	if (adr.type == NA_IP || adr.type == NA_IP6)
+	{
+		progress.dirty = true;
+	}
+}
+
+/* When the first screen opens. What it finds decides the height of the tile
+ * for as long as the screen stays. */
+static void
+Progress_FirstScreen(void)
+{
+	netadr_t adr;
+
+	memset(&progress.shown, 0, sizeof(progress.shown));
+	progress.tall = Play_NumericAddress(Cvar_VariableString("cl_last_server"), &adr) &&
+		Progress_Load(adr, &progress.shown);
+}
+
+/* "ITEM MAGNET, PARACHUTE, +3": as many of the newest as fit. */
+static void
+Progress_Owned(const play_progress_t *p, char out[64], int columns)
+{
+	const char *names[4];
+	char list[128], tail[16];
+	int count = 0, more = 0, total;
+
+	Q_strlcpy(list, p->owned, sizeof(list));
+	for (char *cursor = list; *cursor; )
+	{
+		char *comma = strchr(cursor, ',');
+
+		if (comma)
+		{
+			*comma = '\0';
+		}
+		if (*cursor == '+')
+		{
+			more = Q_clamp(atoi(cursor + 1), 0, 999);
+		}
+		else if (*cursor && count < ARRLEN(names))
+		{
+			names[count++] = cursor;
+		}
+		if (!comma)
+		{
+			break;
+		}
+		cursor = comma + 1;
+	}
+	total = count + more;
+	if (!total)
+	{
+		Play_Fit(out, columns, "NOTHING BOUGHT YET");
+		return;
+	}
+	for (count = Q_min(count, 2); count > 0; --count)
+	{
+		tail[0] = '\0';
+		if (total > count)
+		{
+			Com_sprintf(tail, sizeof(tail), ", +%d", total - count);
+		}
+		if (Play_Fit(out, columns, count > 1 ? "YOU HAVE %s, %s%s" : "YOU HAVE %s%s%s",
+			names[0], count > 1 ? names[1] : "", tail))
+		{
+			return;
+		}
+	}
+	Play_Fit(out, columns, total == 1 ? "YOU HAVE 1 ITEM" : "YOU HAVE %d ITEMS", total);
+}
+
+static void
+Progress_Wallet(const play_progress_t *p, char out[64], int columns)
+{
+	if (!p->next[0])
+	{
+		Play_Fit(out, columns, p->owned[0] ? "YOU OWN EVERYTHING. %d SPRUES." : "%d SPRUES.", p->sprues);
+	}
+	else if (p->sprues >= p->cost)
+	{
+		if (!Play_Fit(out, columns, "%s IS READY TO BUY", p->next))
+		{
+			Play_Fit(out, columns, "%d SPRUES. TIME TO SHOP", p->sprues);
+		}
+	}
+	else if (!Play_Fit(out, columns, "%d SPRUES. %s IS %d AWAY", p->sprues, p->next, p->cost - p->sprues))
+	{
+		Play_Fit(out, columns, "%s IS %d AWAY", p->next, p->cost - p->sprues);
+	}
+}
+
+static void
+Progress_ToBeat(char out[64], int columns, int best, int seconds, const char *by, qboolean compact)
+{
+	char when[16];
+
+	out[0] = '\0';
+	if (!best)
+	{
+		return;
+	}
+	Com_sprintf(when, sizeof(when), "%d:%02d", seconds / 60, seconds % 60);
+	if (!Play_Fit(out, columns, compact ? "TO BEAT: %d KILLS IN %s, %s" : "TO BEAT: %d KILLS IN %s, BY %s",
+			best, when, by) &&
+		!Play_Fit(out, columns, "TO BEAT: %d KILLS, %s", best, by))
+	{
+		Play_Fit(out, columns, "TO BEAT: %d KILLS", best);
+	}
+}
+
+/* Twice five seconds after the first spawn of a visit. NULL when there is
+ * nothing to say, or something more important on the screen. */
+const char *
+M_ArrivalLine(void)
+{
+	static char line[64];
+	const play_progress_t *p = &progress.now;
+	const short *stats = cl.frame.playerstate.stats;
+	int passed = cls.realtime - progress.arrival_time;
+	qboolean returning = progress.before || p->owned[0] || p->own_best;
+
+	progress.arrival_time = cls.realtime;
+	if (progress.arrival < 0 || !p->valid || cls.key_dest != key_game || SS_IsSessionActive() ||
+		stats[STAT_HEALTH] <= 0 || stats[STAT_SPECTATOR] || (stats[STAT_LAYOUTS] & (1 | 2 | /* scores, inventory */
+			LAYOUT_DM_AWARDS | LAYOUT_QUARTERMASTER | LAYOUT_RESPAWN_SHOP)))
+	{
+		return NULL;
+	}
+	progress.arrival += Q_clamp(passed, 0, 200);
+	if (progress.arrival < 5000 && !returning)
+	{
+		progress.arrival = 5000;
+	}
+	if (progress.arrival < 5000)
+	{
+		Progress_Wallet(p, line, 48);
+		return line;
+	}
+	if (progress.arrival < 10000 && p->best)
+	{
+		Play_Fit(line, 48, "TO BEAT: %d KILLS, BY %s", p->best, p->by);
+		return line;
+	}
+	progress.arrival = -1;
+	return NULL;
+}
+
+/*
  * JOINING
  */
 
@@ -1396,7 +1699,22 @@ Joining_Frame(void)
 static float
 PlayTile_Height(qboolean compact, int spacing)
 {
-	return compact ? 48 : 2.2f * spacing;
+	if (compact)
+	{
+		return progress.tall ? 60 : 48;
+	}
+	return (progress.tall ? 4 : 2.2f) * spacing;
+}
+
+/* What we own is worth showing only for the server it is on, and only while
+ * that server still remembers us. */
+static qboolean
+PlayTile_HasProgress(const play_game_t *game)
+{
+	const play_progress_t *p = &progress.shown;
+
+	return progress.tall && p->valid && (!game || (Play_HasAddress(game, p->adr) &&
+		!(game->keep && (double)time(NULL) - p->saved >= game->keep * 86400.0)));
 }
 
 static void
@@ -1407,6 +1725,7 @@ PlayTile_Draw(int x, int y, int width, int height, float scale, qboolean selecte
 	int line = Q_max(8, glyph * 5 / 6), tiny = Q_max(8, glyph * 2 / 3);
 	int text = x + (int)(7 * scale), room = x + width - text - edge;
 	qboolean compact = Menu_IsCompact();
+	const play_progress_t *p = &progress.shown;
 	play_words_t words;
 
 	play.has_drawn = game >= 0;
@@ -1419,6 +1738,17 @@ PlayTile_Draw(int x, int y, int width, int height, float scale, qboolean selecte
 		line = tiny = glyph;
 	}
 	Play_Words(play.has_drawn ? &play.drawn : NULL, &words, Q_min(room / line, 48), Q_min(room / tiny, 48));
+	qboolean owns = PlayTile_HasProgress(play.has_drawn ? &play.drawn : NULL);
+	if (compact && owns && play.has_drawn && play.drawn.people > 0 && play.drawn.free && play.drawn.bots > 0)
+	{
+		/* The line with the bots gives way to what we own. */
+		char both[64];
+
+		if (Play_Fit(both, Q_min(room / line, 48), "%s, AND %s", words.bright, Play_Bots(&play.drawn)))
+		{
+			Q_strlcpy(words.bright, both, sizeof(words.bright));
+		}
+	}
 
 	Draw_Fill(x, y, width, height, selected ? PP_UI_FOCUS : PP_UI_ROW);
 	if (selected)
@@ -1428,12 +1758,43 @@ PlayTile_Draw(int x, int y, int width, int height, float scale, qboolean selecte
 	}
 	Page_Text(text, y + (int)((compact ? 3 : 6) * scale), 2 * glyph, 4, "PLAY", false);
 	Page_Text(text, y + (int)((compact ? 23 : 28) * scale), line, room / line, words.bright, true);
-	if (words.dim)
+	if (!(compact && owns))
 	{
-		Draw_SetUIOpacity(0.6f);
+		if (words.dim)
+		{
+			Draw_SetUIOpacity(0.6f);
+		}
+		Page_Text(text, y + (int)((compact ? 35 : 39) * scale), tiny, room / tiny, words.tiny, false);
+		Draw_SetUIOpacity(1);
 	}
-	Page_Text(text, y + (int)((compact ? 35 : 39) * scale), tiny, room / tiny, words.tiny, false);
-	Draw_SetUIOpacity(1);
+	if (!owns)
+	{
+		return;
+	}
+
+	/* The answer is newer than what we were told on the last visit. */
+	qboolean fresh = play.has_drawn && play.drawn.talks;
+	int best = fresh ? play.drawn.best : p->best;
+	char words_line[64];
+
+	if (compact)
+	{
+		y += (int)(35 * scale);
+	}
+	else
+	{
+		Draw_Fill(text, y + (int)(49 * scale), room - (int)(7 * scale), Q_max(1, (int)(scale / 2)), PP_UI_BRASS);
+		y += (int)(54 * scale);
+		Progress_Owned(p, words_line, Q_min(room / line, 48));
+		Page_Text(text, y, line, room / line, words_line, false);
+		y += (int)(12 * scale);
+	}
+	Progress_Wallet(p, words_line, Q_min(room / line, 48));
+	Page_Text(text, y, line, room / line, words_line, !compact);
+	y += (int)(12 * scale);
+	Progress_ToBeat(words_line, Q_min(room / line, 48), best, fresh ? play.drawn.seconds : p->seconds,
+		fresh ? play.drawn.by : p->by, compact);
+	Page_Text(text, y, line, room / line, words_line, false);
 }
 
 static const char *
@@ -1850,6 +2211,15 @@ M_Frame(void)
 	static connstate_t before;
 	qboolean reached = cls.state == ca_active && before != ca_active;
 
+	if (cls.state < ca_connected)
+	{
+		progress.now.valid = false;
+		progress.arrival = 0; /* The next match is a new visit. */
+	}
+	else if (cls.realtime - progress.written >= 10000)
+	{
+		M_SaveProgress();
+	}
 	before = cls.state;
 	if (reached && !cl.attractloop)
 	{
