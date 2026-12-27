@@ -66,6 +66,7 @@ typedef struct
 	char name[MAX_QPATH];
 	int size;
 	int offset;     /* Ignored in PK3 files. */
+	unz_file_pos pos; /* Ignored in PAK files. */
 } fsPackFile_t;
 
 typedef struct
@@ -409,6 +410,25 @@ FS_PackQuickSearch(const fsPack_t *pak, const char *name)
 }
 
 /*
+ * Goes straight to a file in a PK3. Looking for its name reads the pack's
+ * directory from the start, thousands of entries for every file opened.
+ */
+static qboolean
+FS_GoToPackFile(unzFile zip, fsPackFile_t *file)
+{
+	char name[MAX_QPATH] = {0};
+
+	if (unzGoToFilePos(zip, &file->pos) == UNZ_OK &&
+		unzGetCurrentFileInfo(zip, NULL, name, sizeof(name) - 1, NULL, 0, NULL, 0) == UNZ_OK &&
+		!strcmp(name, file->name))
+	{
+		return true;
+	}
+	/* Somebody replaced the pack after its directory was read. */
+	return unzLocateFile(zip, file->name, 2) == UNZ_OK;
+}
+
+/*
  * Finds the file in the search path. Returns filesize and an open FILE *. Used
  * for streaming data out of either a pak file or a seperate file.
  */
@@ -576,7 +596,7 @@ FS_FOpenFileInternal(const char *rawname, fileHandle_t *f, qboolean gamedir_only
 
 					if (handle->zip)
 					{
-						if (unzLocateFile(handle->zip, handle->name, 2) == UNZ_OK)
+						if (FS_GoToPackFile(handle->zip, &pack->files[i]))
 						{
 							if (unzOpenCurrentFile(handle->zip) == UNZ_OK)
 							{
@@ -1066,6 +1086,7 @@ FS_LoadPK3(const char *packPath)
 		Q_strlcpy(files[i].name, fileName, sizeof(files[i].name));
 		files[i].offset = -1; /* Not used in ZIP files */
 		files[i].size = info.uncompressed_size;
+		unzGetFilePos(handle, &files[i].pos);
 		i++;
 		status = unzGoToNextFile(handle);
 	}
