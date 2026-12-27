@@ -609,6 +609,12 @@ SV_CalcBlend(edict_t *ent)
 		}
 	}
 
+	/* The dead need to read, and to see who got them. */
+	if (deathmatch->value && ent->deadflag)
+	{
+		ent->client->damage_alpha = Q_min(ent->client->damage_alpha, 0.25f);
+	}
+
 	/* add for damage */
 	if (ent->client->damage_alpha > 0)
 	{

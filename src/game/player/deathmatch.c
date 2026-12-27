@@ -439,7 +439,7 @@ DM_UseUltimate(edict_t *player)
 	}
 }
 
-static void
+void
 DM_CopyAwardName(char *dest, size_t size, const char *name)
 {
 	Q_strlcpy(dest, name[0] ? name : "Player", size);

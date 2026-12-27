@@ -341,28 +341,204 @@ static const char *SCR_TipKeyName(int key);
 /* The respawn hint is for screens without the panels, which say it themselves. */
 static qboolean match_panel_drawn;
 
+typedef struct
+{
+	int killer, wait; /* -1: nobody, and until the next round */
+	char deed[40], how[48];
+} match_death_t;
+
+static qboolean
+SCR_ReadMatchDeath(char *layout, match_death_t *death)
+{
+	char line[128];
+	char *cursor = SCR_MatchComment(layout, DM_DEATH_LAYOUT);
+	char *numbers;
+
+	if (!cursor)
+	{
+		return false;
+	}
+	/* COM_Parse would read on into the next line. */
+	Q_strlcpy(line, cursor, Q_min(sizeof(line), (size_t)(strchr(cursor, '\n') - cursor) + 1));
+	cursor = line;
+	numbers = line;
+	death->killer = (int)strtol(cursor, &cursor, 10);
+	death->wait = (int)strtol(cursor, &cursor, 10);
+	if (cursor == numbers || !strchr(cursor, '"'))
+	{
+		return false;
+	}
+	Q_strlcpy(death->deed, COM_Parse(&cursor), sizeof(death->deed));
+	Q_strlcpy(death->how, cursor ? COM_Parse(&cursor) : "", sizeof(death->how));
+	if (death->killer < 0 || death->killer >= MAX_CLIENTS)
+	{
+		death->killer = -1;
+	}
+	return death->deed[0] != 0;
+}
+
+/* The key to press, if any, and what it does. */
+static void
+SCR_MatchRespawnRow(const match_death_t *death, const player_state_t *ps, const ss_local_player_t *slot,
+	qboolean gamepad, char *key, size_t key_size, char *deed, size_t deed_size)
+{
+	key[0] = 0;
+	if (death->wait < 0)
+	{
+		Q_strlcpy(deed, "OUT UNTIL THE NEXT ROUND", deed_size);
+	}
+	else if (death->wait >= 2)
+	{
+		Com_sprintf(deed, deed_size, "BACK IN %dS", death->wait);
+	}
+	else if (ps->stats[STAT_MATCH_MODE] == MATCH_ZOMBIES)
+	{
+		Q_strlcpy(deed, "YOU COME BACK BY YOURSELF", deed_size);
+	}
+	else
+	{
+		int fire = SCR_TipBindingKey(slot, gamepad, "+attack", gamepad ? K_TRIG_RIGHT : K_MOUSE1);
+
+		Q_strlcpy(key, fire == K_MOUSE1 ? "LEFT CLICK" : fire == K_MOUSE2 ? "RIGHT CLICK" :
+			fire < 0 ? "FIRE" : SCR_TipKeyName(fire), key_size);
+		Q_strlcpy(deed, "JUMP BACK IN", deed_size);
+	}
+}
+
+static const char *
+SCR_MatchShopKey(qboolean gamepad)
+{
+#ifdef PP_VR
+	return "MENU";
+#else
+	return gamepad ? "START" : "ENTER";
+#endif
+}
+
+static void
+SCR_DrawMatchDeath(const match_death_t *death, const player_state_t *ps, const ss_local_player_t *slot,
+	qboolean gamepad, int x, int y, int w, int h)
+{
+	enum { LEFT = 438 - 960, WIDE = 1044, HEAD = 164, ROW = 59 };
+	match_canvas_t c = SCR_MHPanels(x, y, w, h);
+	char keys[2][24], deeds[2][40];
+	int rows = 1, sprues = (int)(((uint32_t)(uint16_t)ps->stats[STAT_SPRUES_HIGH] << 16) |
+		(uint16_t)ps->stats[STAT_SPRUES_LOW]);
+
+	SCR_MatchRespawnRow(death, ps, slot, gamepad, keys[0], sizeof(keys[0]), deeds[0], sizeof(deeds[0]));
+	if (PP_MatchShopAvailable(ps->stats))
+	{
+		Q_strlcpy(keys[1], SCR_MatchShopKey(gamepad), sizeof(keys[1]));
+		Com_sprintf(deeds[1], sizeof(deeds[1]), sprues > 0 ? "SPEND %d SPRUES" : "OPEN THE SHOP", sprues);
+		rows = 2;
+	}
+
+	if (c.unit * 21 < 8)
+	{
+		/* Small screens: letters at their native size over the whole width. */
+		int glyph = Q_min(8, (w - 8) / 32), step = glyph + 3, lines = rows + (death->how[0] ? 2 : 1);
+		int left = x + glyph / 2, columns = (w - 2 * glyph) / Q_max(1, glyph);
+		int top = y + h * 9 / 10 - lines * step;
+
+		if (glyph < 4)
+		{
+			return;
+		}
+		Draw_Fill(left, top - 3, w - glyph, lines * step + 3, PP_UI_SURFACE);
+		Draw_Fill(left, top - 3, w - glyph, 1, PP_UI_BRASS);
+		SCR_MHLetters(left + glyph / 2, top, glyph, death->deed, columns, false);
+		if (death->how[0])
+		{
+			top += step;
+			SCR_MHLetters(left + glyph / 2, top, glyph, death->how, columns, true);
+		}
+		for (int i = 0; i < rows; i++)
+		{
+			top += step;
+			SCR_MHLetters(left + glyph / 2, top, glyph,
+				va("%s%s%s", keys[i], keys[i][0] ? ": " : "", deeds[i]), columns, false);
+		}
+		return;
+	}
+
+	float top = 1008 - (HEAD + 20 + rows * ROW + 16), words = LEFT + 36, wide = WIDE - 72;
+	SCR_MHPanel(&c, LEFT, top, WIDE, HEAD + 20 + rows * ROW + 16);
+	SCR_MHFill(&c, LEFT + 4, top + 4, WIDE - 8, 4, PP_UI_BRASS);
+	if (death->killer >= 0)
+	{
+		const clientinfo_t *who = &cl.clientinfo[death->killer];
+
+		if (!who->icon)
+		{
+			who = &cl.baseclientinfo;
+		}
+		Draw_StretchPic(c.x + (int)((LEFT + 28) * c.unit), c.y + (int)((top + 36) * c.unit),
+			SCR_MHSize(&c, 113), SCR_MHSize(&c, 113), (char *)who->iconname);
+		words += 128;
+		wide -= 128;
+	}
+	float middle = top + (death->how[0] ? 38 : 66);
+	float size = SCR_MHFit(&c, death->deed, 36, wide);
+	SCR_MHText(&c, words, middle + (36 - size) / 2, size, death->deed, false);
+	if (death->how[0])
+	{
+		size = SCR_MHFit(&c, death->how, 27, wide);
+		SCR_MHText(&c, words, top + 100 + (27 - size) / 2, size, death->how, true);
+	}
+	SCR_MHFill(&c, LEFT + 36, top + HEAD, WIDE - 72, 3, PP_UI_BRASS);
+	for (int i = 0; i < rows; i++)
+	{
+		float row = top + HEAD + 20 + i * ROW;
+
+		SCR_MHRow(&c, LEFT + 22, row, WIDE - 44, 54, !i);
+		if (keys[i][0])
+		{
+			size = SCR_MHFit(&c, keys[i], 27, 330);
+			SCR_MHText(&c, LEFT + 48, row + (54 - size) / 2, size, keys[i], true);
+		}
+		SCR_MHText(&c, LEFT + (keys[i][0] ? 400 : 48), row + 14, 27, deeds[i], false);
+	}
+}
+
 static qboolean
 SCR_DrawMatchLayout(char *layout, const player_state_t *ps, int playernum, const ss_local_player_t *slot,
 	int x, int y, int w, int h)
 {
 	qboolean gamepad = slot ? slot->device_index >= 2 : Key_UsingGamepad();
-	const char *footer = "";
+	qboolean primary = playernum == cl.playernum;
+	match_death_t death;
+	char footer[96] = "";
 
 	if (!SCR_MatchPanelsWork(ps))
 	{
 		return false;
 	}
-	if (ps->stats[STAT_HEALTH] > 0 && playernum == cl.playernum && CL_ScoresReleased())
+	/* Behind the menu only the match itself: two sets of words would mix. */
+	if (cls.key_dest == key_menu)
+	{
+		match_panel_drawn = true;
+		return true;
+	}
+	if (ps->stats[STAT_HEALTH] > 0 && primary && CL_ScoresReleased())
 	{
 		return true;
 	}
+	if (ps->stats[STAT_HEALTH] <= 0 && !ps->stats[STAT_SPECTATOR] && SCR_ReadMatchDeath(layout, &death))
+	{
+		char key[24], deed[40];
+
+		if (!primary || !CL_ScoresHeld())
+		{
+			SCR_DrawMatchDeath(&death, ps, slot, gamepad, x, y, w, h);
+			match_panel_drawn = true;
+			return true;
+		}
+		SCR_MatchRespawnRow(&death, ps, slot, gamepad, key, sizeof(key), deed, sizeof(deed));
+		Com_sprintf(footer, sizeof(footer), "%s%s%s", key, key[0] ? ": " : "", deed);
+	}
 	if (PP_MatchShopAvailable(ps->stats))
 	{
-#ifdef PP_VR
-		footer = "MENU: SHOP";
-#else
-		footer = gamepad ? "START: SHOP" : "ENTER: SHOP";
-#endif
+		Q_strlcat(footer, va("%s%s: SHOP", footer[0] ? "   " : "", SCR_MatchShopKey(gamepad)), sizeof(footer));
 	}
 	match_panel_drawn = SCR_DrawMatchTable(layout, ps, playernum, footer, x, y, w, h);
 	return match_panel_drawn;

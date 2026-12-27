@@ -778,6 +778,64 @@ static void test_match_table(void)
     puts("Score table: letters apart at every size, teams, shop, cut comments and older servers passed");
 }
 
+static void draw_death(int width, int height, const char *comment, int layouts, int sprues)
+{
+    match_setup(width, height, "100 0 1");
+    cl.frame.playerstate.stats[STAT_HEALTH] = -20;
+    cl.frame.playerstate.stats[STAT_LAYOUTS] |= layouts;
+    cl.frame.playerstate.stats[STAT_SPRUES_LOW] = sprues;
+    Com_sprintf(cl.layout, sizeof(cl.layout), "client 0 32 1 7 20 1 \n// dmdeath %s\n// dmtable 1 1 3 7 1 1 0\n", comment);
+    SCR_DrawLayout();
+}
+
+static void test_match_death(void)
+{
+    static const int sizes[][2] = {{1920, 1080}, {3840, 2160}, {1280, 720}, {800, 600}, {640, 480}, {480, 270}, {320, 240}};
+    static const char widest[] = "2 0 \"WWWWWWWWWWWWWWW CAUGHT YOU\" \"WITH THE Double Barrel Shotgun\"";
+
+    keybindings[K_MOUSE1] = "+attack";
+    check_bounds = true;
+    for (int i = 0; i < ARRLEN(sizes); ++i)
+    {
+        draw_death(sizes[i][0], sizes[i][1], widest, LAYOUT_RESPAWN_SHOP, 30000);
+        check_letters();
+        assert(strstr(rendered_text, "WWWWWWWWWWWWWWWCAUGHTYOU") && strstr(rendered_text, "WITHTHEDoubleBarrelShotgun"));
+        assert(strstr(rendered_text, "LEFTCLICK") && strstr(rendered_text, "JUMPBACKIN"));
+        assert(strstr(rendered_text, "ENTER") && strstr(rendered_text, "SPEND30000SPRUES"));
+        assert(!strstr(rendered_text, "SCORE")); /* The table waits for its key. */
+    }
+    check_bounds = false;
+    draw_death(1920, 1080, "-1 3 \"YOU FELL TOO FAR\" \"\"", 0, 75);
+    assert(strstr(rendered_text, "YOUFELLTOOFAR") && strstr(rendered_text, "BACKIN3S") && !strstr(rendered_text, "SPEND") && !strstr(rendered_text, "CLICK"));
+    draw_death(1920, 1080, "-1 -1 \"YOU ARE DOWN\" \"\"", 0, 0);
+    assert(strstr(rendered_text, "OUTUNTILTHENEXTROUND"));
+    draw_death(1920, 1080, "-1 1 \"YOU ARE DOWN\" \"\"", LAYOUT_LOCAL_SHOP | LAYOUT_RESPAWN_SHOP, 0);
+    assert(strstr(rendered_text, "JUMPBACKIN") && strstr(rendered_text, "OPENTHESHOP"));
+    /* With the key held the table says how to come back. */
+    scores_held = true;
+    draw_death(1920, 1080, widest, LAYOUT_RESPAWN_SHOP, 75);
+    assert(strstr(rendered_text, "SCORE") && strstr(rendered_text, "LEFTCLICK:JUMPBACKINENTER:SHOP"));
+    assert(!strstr(rendered_text, "CAUGHT"));
+    scores_held = false;
+    /* The menu lies over it: no second set of words, and no older hint either. */
+    keydest_t dest = cls.key_dest;
+    cls.key_dest = key_menu;
+    draw_death(1920, 1080, widest, LAYOUT_RESPAWN_SHOP, 75);
+    SCR_DrawRespawnHint(&cl.frame.playerstate, false, 0, 0, 1920, 1080);
+    assert(!text_length && !fills);
+    cls.key_dest = dest;
+    /* A killer who cannot be drawn is nobody; a broken comment is no card. */
+    draw_death(1920, 1080, "999 0 \"X GOT YOU\" \"\"", 0, 0);
+    assert(strstr(rendered_text, "XGOTYOU"));
+    for (int i = 0; i < 3; ++i)
+    {
+        draw_death(1920, 1080, ((const char *[]){"", "2 0", "2 0 \"\" \"\""})[i], 0, 0);
+        assert(strstr(rendered_text, "SCORE"));
+    }
+    keybindings[K_MOUSE1] = NULL;
+    puts("Death card: killer, weapon, wait, shop, held scores and broken comments passed");
+}
+
 static void test_monstrosity(void)
 {
     setup(480, 270);
@@ -976,6 +1034,7 @@ int main(void)
     test_tank_hud();
     test_monstrosity();
     test_match_table();
+    test_match_death();
 
     /* The debug graph must read consecutive samples after multiple wraps. */
     cvar_t height = {.value = 32}, scale = {.value = 1}, shift = {0};

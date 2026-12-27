@@ -1350,6 +1350,8 @@ typedef enum
 /* <count> {rank playernum score kills deaths team}... */
 #define DM_TABLE_LAYOUT "\n// dmtable "
 #define DM_TABLE_ROWS 12
+/* <killer's number, -1 = nobody> <seconds to wait, -1 = until the next round> "<line>" "<line>" */
+#define DM_DEATH_LAYOUT "\n// dmdeath "
 #define QM_WEAPON_VISIBLE_ROWS 7
 /* The themed shop replaces this feedback prefix with the local confirm key. */
 #define QM_SELECT_HINT "Select to "

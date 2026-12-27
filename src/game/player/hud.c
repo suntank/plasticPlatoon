@@ -380,6 +380,40 @@ DM_AppendTable(char *layout, size_t size, const edict_t *viewer, int rows)
 	DM_AppendLayout(layout, size, table);
 }
 
+/* What the dead read. Not in gclient_t, which savegames hold byte by byte. */
+static struct
+{
+	int killer;
+	char deed[40], how[48];
+} death_words[MAX_CLIENTS];
+
+/* With a killer the deed starts with their name. */
+void
+DM_SetDeathWords(const edict_t *self, const edict_t *killer, const char *deed, const char *how)
+{
+	int i = (int)(self - g_edicts) - 1;
+	char name[16] = "";
+
+	if (killer)
+	{
+		DM_CopyAwardName(name, sizeof(name), killer->client->pers.netname);
+	}
+	death_words[i].killer = killer ? (int)(killer - g_edicts) - 1 : -1;
+	Com_sprintf(death_words[i].deed, sizeof(death_words[i].deed), "%s%s%s", name, name[0] ? " " : "", deed);
+	Q_strlcpy(death_words[i].how, how, sizeof(death_words[i].how));
+}
+
+static void
+DM_AppendDeath(char *layout, size_t size, const edict_t *self)
+{
+	int i = (int)(self - g_edicts) - 1;
+	int wait = dm_match_mode == MATCH_SURVIVAL ? -1 :
+		Q_max(0, (int)ceilf(self->client->respawn_time - level.time));
+
+	DM_AppendLayout(layout, size, va(DM_DEATH_LAYOUT "%d %d \"%s\" \"%s\"\n",
+		death_words[i].killer, wait, death_words[i].deed, death_words[i].how));
+}
+
 void
 DeathmatchScoreboardMessage(edict_t *ent, edict_t *killer)
 {
@@ -469,6 +503,10 @@ DeathmatchScoreboardMessage(edict_t *ent, edict_t *killer)
 
 	if (deathmatch->value)
 	{
+		if (ent->health <= 0 && !ent->client->resp.spectator)
+		{
+			DM_AppendDeath(string, 1024, ent);
+		}
 		DM_AppendTable(string, 1024, ent, DM_TABLE_ROWS);
 	}
 

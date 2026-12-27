@@ -17,6 +17,7 @@ extern void Killed(edict_t *target, edict_t *inflictor, edict_t *attacker,
                    int damage, vec3_t point);
 extern void CheckDMRules(void);
 extern void Cmd_Score_f(edict_t *ent);
+extern void SV_CalcBlend(edict_t *ent);
 extern void NoAmmoWeaponChange(edict_t *ent);
 extern void TossClientWeapon(edict_t *ent);
 extern void CopyToBodyQue(edict_t *ent);
@@ -2063,7 +2064,10 @@ static void test_match_comments(void)
         game.clients[i].deathmatch_round.stats[DM_FRAGS] = 9999;
         game.clients[i].deathmatch_round.stats[DM_DEATHS] = 9999;
     }
+    DM_SetDeathWords(&g_edicts[2], &g_edicts[1], "CAUGHT YOU", "OOPS, SAME TEAM: Double Barrel Shotgun");
+    g_edicts[2].health = -100;
     DeathmatchScoreboardMessage(&g_edicts[2], &g_edicts[1]);
+    assert(strstr(layout_message, DM_DEATH_LAYOUT "0 "));
     printf("Longest scores: %d of 1023 bytes\n", (int)strlen(layout_message));
     assert(strstr(layout_message, DM_TABLE_LAYOUT) && layout_message[strlen(layout_message) - 1] == '\n');
 
@@ -2073,6 +2077,75 @@ static void test_match_comments(void)
     dmflags = saved[3]; fraglimit = saved[4]; timelimit = saved[5];
     reset();
     puts("Match goal, table comment, shared ranks and the best rival passed");
+}
+
+static const char *death_words(edict_t *victim, edict_t *inflictor, edict_t *attacker, int mod)
+{
+    victim->deadflag = DEAD_NO;
+    victim->client->ps.pmove.pm_type = 0;
+    layout_message[0] = 0;
+    meansOfDeath = mod;
+    victim->health = 0;
+    player_die(victim, inflictor, attacker, 10, vec3_origin);
+    assert(victim->deadflag);
+    victim->deadflag = DEAD_NO;
+    victim->health = 100;
+    const char *words = strstr(layout_message, DM_DEATH_LAYOUT);
+    assert(words && strchr(words + 1, '\n'));
+    return words + strlen(DM_DEATH_LAYOUT);
+}
+#define DIES(words, inflictor, attacker, mod) \
+    assert(!strncmp(death_words(a, inflictor, attacker, mod), words "\n", strlen(words) + 1))
+
+static void test_death_words(void)
+{
+    edict_t *a = &g_edicts[1], *b = &g_edicts[2], *missile;
+    cvar_t *old_deathmatch = deathmatch, *old_teams = sv_team_deathmatch, *old_flags = dmflags;
+    static cvar_t enabled = {.value = 1}, disabled;
+
+    reset();
+    deathmatch = &enabled;
+    sv_team_deathmatch = dmflags = &disabled;
+    coop = &disabled;
+    dm_match_mode = MATCH_DEATHMATCH;
+    InitBodyQue();
+    missile = G_Spawn();
+    missile->classname = "rocket";
+    Q_strlcpy(b->client->pers.netname, "Sgt \"X\"", sizeof(b->client->pers.netname));
+    assert(!strncmp(death_words(a, missile, b, MOD_ROCKET), "1 1 \"Sgt ?X? GOT YOU\" \"WITH THE Rocket Launcher\"\n", 40));
+    Q_strlcpy(b->client->pers.netname, "Sgt", sizeof(b->client->pers.netname));
+    DIES("1 1 \"Sgt GOT YOU\" \"WITH THE Rocket Launcher\"", missile, b, MOD_ROCKET);
+    DIES("1 1 \"Sgt GOT YOU\" \"RUN OVER\"", b, b, MOD_RUN_OVER);
+    DIES("1 1 \"Sgt GOT YOU\" \"STANDING IN THE SAME SPOT\"", b, b, MOD_TELEFRAG);
+    DIES("1 1 \"Sgt GOT YOU\" \"IN YOUR JEEP\"", b, b, MOD_JEEP_DESTROYED);
+    DIES("1 1 \"Sgt GOT YOU\" \"OOPS, SAME TEAM: Rocket Launcher\"", missile, b, MOD_ROCKET | MOD_FRIENDLY_FIRE);
+    DIES("-1 1 \"YOU GOT YOURSELF\" \"WITH YOUR OWN Rocket Launcher\"", missile, a, MOD_ROCKET);
+    DIES("-1 1 \"YOU GOT YOURSELF\" \"WITH YOUR OWN Hand Grenade\"", missile, a, MOD_HG_SPLASH);
+    DIES("-1 1 \"YOU FELL TOO FAR\" \"\"", world, world, MOD_FALLING);
+    DIES("-1 1 \"YOU RAN OUT OF AIR\" \"\"", world, world, MOD_WATER);
+    DIES("-1 1 \"YOU FELL IN\" \"\"", world, world, MOD_LAVA);
+    DIES("-1 1 \"YOU GOT SQUASHED\" \"\"", world, world, MOD_CRUSH);
+    DIES("-1 1 \"YOU ARE DOWN\" \"\"", a, a, MOD_SUICIDE);
+    DIES("-1 1 \"YOU ARE DOWN\" \"\"", world, world, MOD_UNKNOWN);
+    dm_match_mode = MATCH_SURVIVAL;
+    DIES("-1 -1 \"YOU FELL TOO FAR\" \"\"", world, world, MOD_FALLING);
+    dm_match_mode = MATCH_DEATHMATCH;
+
+    /* The picture behind the words stays visible. */
+    a->client->damage_alpha = 0.6f;
+    a->client->bonus_alpha = 0;
+    a->deadflag = DEAD_DEAD;
+    SV_CalcBlend(a);
+    assert(a->client->ps.blend[3] < 0.26f);
+    a->deadflag = DEAD_NO;
+    a->client->damage_alpha = 0.6f;
+    SV_CalcBlend(a);
+    assert(a->client->ps.blend[3] > 0.55f);
+    deathmatch = old_deathmatch;
+    sv_team_deathmatch = old_teams;
+    dmflags = old_flags;
+    reset();
+    puts("Killer, weapon and cause of every kind of death passed");
 }
 
 static void mode_step(int frames)
@@ -3917,6 +3990,7 @@ int main(int argc, char **argv)
     test_deathmatch_items();
     test_team_match_scores();
     test_match_comments();
+    test_death_words();
     test_map_playlist();
     test_team_awards_music();
     test_solo_awards_music();

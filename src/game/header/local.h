@@ -996,6 +996,8 @@ void G_CheckChaseStats(edict_t *ent);
 void ValidateSelectedItem(edict_t *ent);
 void DeathmatchScoreboardMessage(edict_t *client, edict_t *killer);
 qboolean DM_AppendLayout(char *layout, size_t size, const char *text);
+void DM_CopyAwardName(char *dest, size_t size, const char *name);
+void DM_SetDeathWords(const edict_t *self, const edict_t *killer, const char *deed, const char *how);
 void DM_AppendTable(char *layout, size_t size, const edict_t *viewer, int rows);
 void HelpComputerMessage(edict_t *client);
 void InventoryMessage(edict_t *client);
