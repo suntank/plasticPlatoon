@@ -813,6 +813,40 @@ static const char* fragmentSrcAlias = MULTILINE_STRING(
 		}
 );
 
+// The soldiers' colours are pure: green has no red or blue at all, so however bright the light, the paint
+// only gets greener and the shapes disappear. Real plastic also throws back some of the light itself.
+static const char* fragmentSrcAliasPlastic = MULTILINE_STRING(
+
+		// it gets attributes and uniforms from fragmentCommon3D
+
+		uniform sampler2D tex;
+
+		in vec4 passColor;
+
+		void main()
+		{
+			vec4 texel = texture(tex, passTexCoord);
+
+			// apply gamma correction and intensity
+			texel.rgb *= intensity;
+			texel.a *= alpha;
+
+			float high = max(texel.r, max(texel.g, texel.b));
+			float low = min(texel.r, min(texel.g, texel.b));
+			// 1 for a dark pure colour, 0 for greys and for bright things such as pickups, which look right as they are
+			float dull = high > 0.0 ? (high - low) / high * clamp(1.4 - 2.0 * high, 0.0, 1.0) : 0.0;
+			vec3 paint = mix(texel.rgb, high * vec3(0.95, 0.90, 0.72), 0.30 * dull);
+			vec3 light = min(vec3(1.5), passColor.rgb);
+			vec3 sheen = light * light * light * 0.045 * dull;
+
+			texel.rgb = paint * light + sheen;
+			texel.a *= min(1.5, passColor.a);
+
+			outColor.rgb = pow(texel.rgb, vec3(gamma));
+			outColor.a = texel.a; // I think alpha shouldn't be modified by gamma and intensity
+		}
+);
+
 static const char* fragmentSrcAliasColor = MULTILINE_STRING(
 
 		// it gets attributes and uniforms from fragmentCommon3D
@@ -1272,7 +1306,7 @@ static qboolean createShaders(void)
 		Com_Printf("WARNING: Failed to create shader program for alpha-tested sprite rendering!\n");
 		return false;
 	}
-	if(!initShader3D(&gl3state.si3Dalias, vertexSrcAlias, fragmentSrcAlias))
+	if(!initShader3D(&gl3state.si3Dalias, vertexSrcAlias, gl3_plastic->value ? fragmentSrcAliasPlastic : fragmentSrcAlias))
 	{
 		Com_Printf("WARNING: Failed to create shader program for rendering textured models!\n");
 		return false;

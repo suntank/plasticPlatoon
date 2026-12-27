@@ -617,6 +617,10 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   number. Default is `1.3`. In the OpenGL 3.2 renderer, no lighting
   fixes for water are needed, so `1.0` has no special meaning.
 
+* **gl3_plastic**: Set to `1` (the default) soldiers and other models shine
+  like plastic and keep their shape in one strong color. `0` gives the plain
+  colors of the texture.
+
 * **gl3_particle_size**: The size of particles - Default is `40`.
 
 * **gl3_particle_fade_factor**: "softness" of particles: higher values

@@ -102,6 +102,7 @@ cvar_t *r_clear;
 cvar_t *gl3_particle_size;
 cvar_t *gl3_particle_fade_factor;
 cvar_t *gl3_particle_square;
+cvar_t *gl3_plastic;
 cvar_t *gl3_colorlight;
 cvar_t *gl_polyblend;
 
@@ -226,6 +227,7 @@ GL3_Register(void)
 	gl3_particle_size = ri.Cvar_Get("gl3_particle_size", "40", CVAR_ARCHIVE);
 	gl3_particle_fade_factor = ri.Cvar_Get("gl3_particle_fade_factor", "1.2", CVAR_ARCHIVE);
 	gl3_particle_square = ri.Cvar_Get("gl3_particle_square", "0", CVAR_ARCHIVE);
+	gl3_plastic = ri.Cvar_Get("gl3_plastic", "1", CVAR_ARCHIVE); /* 1: models shine like plastic, 0: plain colours */
 	// if set to 0, lights (from lightmaps, dynamic lights and on models) are white instead of colored
 	gl3_colorlight = ri.Cvar_Get("gl3_colorlight", "1", CVAR_ARCHIVE);
 	gl_polyblend = ri.Cvar_Get("gl_polyblend", "1", CVAR_ARCHIVE);
@@ -1312,6 +1314,26 @@ GL3_DrawEntitiesOnList(void)
 
 }
 
+/* Behind a figure that stands alone: a wall that gets lighter towards the
+ * floor, so that a dark uniform still has an outline and the feet stand on
+ * something. */
+static void
+ClearToStage(void)
+{
+	const int strips = Q_min(64, r_newrefdef.height);
+
+	for (int i = 0; i < strips; ++i)
+	{
+		int top = r_newrefdef.height * i / strips, bottom = r_newrefdef.height * (i + 1) / strips;
+		float down = (i + 0.5f) / strips, wall = down / 0.74f;
+		float grey = down < 0.74f ? 0.043f + 0.085f * wall * wall : 0.17f - 0.09f * (down - 0.74f) / 0.26f;
+
+		glClearColor(grey, grey, grey * 0.9f, 1);
+		glScissor(r_newrefdef.x, vid.height - r_newrefdef.y - bottom, r_newrefdef.width, bottom - top);
+		glClear(GL_COLOR_BUFFER_BIT);
+	}
+}
+
 static void
 SetupFrame(void)
 {
@@ -1393,6 +1415,10 @@ SetupFrame(void)
 				vid.height - r_newrefdef.height - r_newrefdef.y,
 				r_newrefdef.width, r_newrefdef.height);
 		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+		if (gl3_plastic->value)
+		{
+			ClearToStage();
+		}
 		glClearColor(1, 0, 0.5, 0.5);
 		glDisable(GL_SCISSOR_TEST);
 	}
@@ -2110,9 +2136,10 @@ GL3_BeginFrame(float camera_separation)
 		GL3_UpdateUBO3D();
 	}
 
-	if(gl3_particle_square->modified || gl3_colorlight->modified)
+	if(gl3_particle_square->modified || gl3_colorlight->modified || gl3_plastic->modified)
 	{
 		gl3_particle_square->modified = false;
+		gl3_plastic->modified = false;
 		gl3_colorlight->modified = false;
 		GL3_RecreateShaders();
 	}

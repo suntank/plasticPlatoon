@@ -200,6 +200,27 @@ DrawAliasCached(const gl3model_t *model, const entity_t *entity, const dtrivertx
 	qglVertexAttribPointer(GL3_ATTRIB_COLOR, 4, GL_FLOAT, GL_FALSE, sizeof(*buf), offsetof(gl3_alias_vtx_t, color));
 }
 
+/* A figure alone in a frame (Your soldier, the winner) has no surroundings to
+ * give it shape: deeper shade, brighter light, and no jump between the 16
+ * directions while it turns. */
+static float *
+PosedShadedots(float yaw)
+{
+	static float posed[256];
+	float turn = yaw * (SHADEDOT_QUANT / 360.0f), part = turn - floorf(turn);
+	int at = (int)floorf(turn);
+	const float *from = r_avertexnormal_dots[at & (SHADEDOT_QUANT - 1)];
+	const float *to = r_avertexnormal_dots[(at + 1) & (SHADEDOT_QUANT - 1)];
+
+	for (int i = 0; i < 256; ++i)
+	{
+		float light = from[i] + (to[i] - from[i]) * part;
+
+		posed[i] = 0.2f + 0.65f * light * light * light;
+	}
+	return posed;
+}
+
 /*
  * Interpolates between two frames and origins
  */
@@ -229,6 +250,11 @@ DrawAliasFrameLerp(const gl3model_t *model, dmdl_t *paliashdr, entity_t* entity,
 	// TODO: maybe we could somehow store the non-rotated normal and do the dot in shader?
 	float* shadedots = r_avertexnormal_dots[((int)(entity->angles[1] *
 				(SHADEDOT_QUANT / 360.0))) & (SHADEDOT_QUANT - 1)];
+
+	if (gl3_plastic->value && (r_newrefdef.rdflags & RDF_NOWORLDMODEL))
+	{
+		shadedots = PosedShadedots(entity->angles[1]);
+	}
 
 	frame = (daliasframe_t *)((byte *)paliashdr + paliashdr->ofs_frames
 							  + entity->frame * paliashdr->framesize);
