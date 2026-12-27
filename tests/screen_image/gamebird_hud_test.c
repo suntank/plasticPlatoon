@@ -156,9 +156,13 @@ void Draw_CharScaled(int x, int y, int c, float scale)
     rendered_text[text_length++] = c & 0x7f;
     rendered_text[text_length] = 0;
 }
+static qboolean strings_too; /* checked like single letters */
 void DrawStringScaled(int x, int y, const char *s, float scale)
 {
     Q_strlcpy(meter_label, s, sizeof(meter_label));
+    for (int i = 0; strings_too && s[i]; ++i)
+        if (s[i] != ' ')
+            Draw_CharScaled(x + (int)(i * 8 * scale), y, s[i], scale);
     if (cl.frame.playerstate.pmove.pm_type == PM_VEHICLE ||
         (cl.frame.playerstate.stats[STAT_LAYOUTS] & LAYOUT_HELICOPTER_PILOT))
     {
@@ -836,6 +840,113 @@ static void test_match_death(void)
     puts("Death card: killer, weapon, wait, shop, held scores and broken comments passed");
 }
 
+/* What stands on top of the screen in one mode. */
+static const char *strip(int mode, int layouts)
+{
+    cl.frame.playerstate.stats[STAT_MATCH_MODE] = mode;
+    cl.frame.playerstate.stats[STAT_LAYOUTS] = LAYOUT_DEATHMATCH | layouts;
+    cell_count = text_rows = text_length = fills = 0;
+    rendered_text[0] = 0;
+    if (!SCR_DrawObjective(&cl.frame.playerstate, 0, 18, 1920, 3))
+        assert(!fills && !text_length);
+    return rendered_text;
+}
+#define STRIP(mode, layouts, words) \
+    do { if (strcmp(strip(mode, layouts), words)) { fprintf(stderr, "%s: %s\n", words, rendered_text); abort(); } } while (0)
+
+static void test_match_hud(void)
+{
+    enum { TEAMS = LAYOUT_TEAM_DEATHMATCH };
+    static const int sizes[][2] = {{1920, 1080}, {3840, 2160}, {1440, 1080}, {1280, 720}, {800, 600}, {640, 480}};
+    short *stats = cl.frame.playerstate.stats;
+
+    check_bounds = strings_too = true;
+    match_setup(1920, 1080, "100 0 1");
+    stats[STAT_OBJECTIVE_TIME] = 50;
+    stats[STAT_OBJECTIVE_A + 1] = stats[STAT_OBJECTIVE_B + 1] = 0;
+    stats[STAT_OBJECTIVE_A] = 400;
+    /* Nothing where the score card says enough. */
+    STRIP(MATCH_DEATHMATCH, 0, "");
+    STRIP(MATCH_DEATHMATCH, TEAMS, "");
+    stats[STAT_OBJECTIVE] = PP_TEAM_GREEN << 4 | FLAG_TAKEN << 2;
+    stats[STAT_OBJECTIVE_B] = -400;
+    STRIP(MATCH_CTF, TEAMS, "GHOMERTAKENBEHIND");
+    stats[STAT_OBJECTIVE] = ROUND_LIVE;
+    stats[STAT_OBJECTIVE_TIME] = 130;
+    stats[STAT_OBJECTIVE_A] = 5;
+    STRIP(MATCH_SURVIVAL, 0, "SURVIVAL5ALIVE2:10");
+    STRIP(MATCH_ZOMBIES, 0, "SURVIVE5LEFT2:10");
+    /* The table and the death card take its place, except for who is out. */
+    STRIP(MATCH_ZOMBIES, 1, "");
+    stats[STAT_HEALTH] = 0;
+    STRIP(MATCH_ZOMBIES, 0, "");
+    STRIP(MATCH_SURVIVAL, 1, "OUT5ALIVE2:10");
+    scores_held = true;
+    STRIP(MATCH_SURVIVAL, 1, "");
+    scores_held = false;
+    stats[STAT_HEALTH] = 100;
+    /* An older server sends no goal, so there is no score card either. */
+    Q_strlcpy(cl.configstrings[CS_MATCH_GOAL], "", MAX_QPATH);
+    stats[STAT_OBJECTIVE] = HILL_CONTESTED;
+    assert(!strncmp(strip(MATCH_HILL, 0), "HILLCONTESTED130s", 17));
+
+    /* Everything on the screen at once, at its widest. */
+    for (int i = 0; i < ARRLEN(sizes); ++i)
+    {
+        for (int teams = 0; teams < 2; ++teams)
+        {
+            match_setup(sizes[i][0], sizes[i][1], "99999 120 1");
+            stats[STAT_LAYOUTS] = LAYOUT_DEATHMATCH | (teams ? TEAMS : 0);
+            stats[STAT_MATCH_MODE] = MATCH_CTF;
+            stats[STAT_OBJECTIVE] = PP_TEAM_GREEN << 4 | CTF_CARRYING | FLAG_TAKEN;
+            stats[STAT_OBJECTIVE_A] = -400;
+            stats[STAT_OBJECTIVE_A + 2] = -400;
+            stats[STAT_FRAGS] = -12345;
+            stats[STAT_RIVAL_SCORE] = -9999;
+            stats[STAT_RIVAL_PLAYER] = 5;
+            Q_strlcpy(cl.configstrings[CS_IMAGES + 1], PP_SPRUES_ICON, MAX_QPATH);
+            Q_strlcpy(cl.configstrings[CS_IMAGES + 2], "a_grenades", MAX_QPATH);
+            stats[STAT_SPRUES_ICON] = 1;
+            stats[STAT_SPRUES_HIGH] = 100;
+            stats[STAT_GRENADE_ICON] = stats[STAT_AMMO_ICON] = 2;
+            stats[STAT_ARMOR] = stats[STAT_AMMO] = 200;
+            stats[STAT_GRENADES] = 50;
+            assert(SCR_DrawMatchHUD(&cl.frame.playerstate, SCR_GetHUDScale()));
+            SCR_DrawCornerBar(&cl.frame.playerstate, SCR_GetHUDScale());
+            check_letters();
+            assert(strstr(rendered_text, "FIRSTTO99999") && strstr(rendered_text, "-12345"));
+            assert(strstr(rendered_text, "RECOVEROURSBEHINDDOWN"));
+        }
+    }
+    check_bounds = strings_too = false;
+
+    /* The longest name never runs into its score, which is drawn before it. */
+    for (int i = 0; i < ARRLEN(sizes); ++i)
+    {
+        match_setup(sizes[i][0], sizes[i][1], "100 0 1");
+        stats[STAT_LAYOUTS] = LAYOUT_DEATHMATCH;
+        stats[STAT_RIVAL_SCORE] = 100;
+        stats[STAT_RIVAL_PLAYER] = 5;
+        assert(SCR_DrawMatchHUD(&cl.frame.playerstate, SCR_GetHUDScale()));
+        int first = 0, run = 0;
+        for (int j = 0; j < cell_count && run < 15; ++j)
+            if (cells[j][3] != 'W') run = 0;
+            else if (!run++) first = j;
+        assert(run < 15 || (first >= 3 && cells[first - 3][3] == '1' &&
+            cells[first + 14][0] + cells[first + 14][2] + cells[first][2] / 2 <= cells[first - 3][0]));
+        if (sizes[i][0] >= 640) assert(run == 15);
+    }
+
+    char line[80];
+    match_setup(960, 540, "100 0 1");
+    stats[STAT_FRAGS] = 12;
+    assert(SCR_MatchScoreLine(&cl.frame.playerstate, line, sizeof(line)) && !strcmp(line, "YOU 12  FIRST TO 100"));
+    stats[STAT_RIVAL_SCORE] = 37;
+    stats[STAT_RIVAL_PLAYER] = 4;
+    assert(SCR_MatchScoreLine(&cl.frame.playerstate, line, sizeof(line)) && !strcmp(line, "YOU 12  Mia 37  FIRST TO 100"));
+    puts("Match HUD: strip only where it is needed, score card and corner bar apart from it passed");
+}
+
 static void test_monstrosity(void)
 {
     setup(480, 270);
@@ -1035,6 +1146,7 @@ int main(void)
     test_monstrosity();
     test_match_table();
     test_match_death();
+    test_match_hud();
 
     /* The debug graph must read consecutive samples after multiple wraps. */
     cvar_t height = {.value = 32}, scale = {.value = 1}, shift = {0};

@@ -231,7 +231,7 @@ def build_assets():
     for prefix, color in (('num_', white), ('anum_', nearest(255, 102, 51))):
         for char in '0123456789-':
             name = 'minus' if char == '-' else char
-            assets[f'pics/{prefix}{name}.pcx'] = panel(16, 24, char, color=color, scale=3)
+            assets[f'pics/{prefix}{name}.pcx'] = panel(16, 24, 'O' if char == '0' else char, color=color, scale=3)
     assets['pics/conback.pcx'] = panel(320, 200, 'PLASTIC PLATOON', dark, green, 2)
     assets['pics/backtile.pcx'] = panel(64, 64, background=dark)
     for name, label in {'loading': 'DEPLOYING', 'pause': 'PAUSED', 'net': 'NET',

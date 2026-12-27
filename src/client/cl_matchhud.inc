@@ -543,3 +543,314 @@ SCR_DrawMatchLayout(char *layout, const player_state_t *ps, int playernum, const
 	match_panel_drawn = SCR_DrawMatchTable(layout, ps, playernum, footer, x, y, w, h);
 	return match_panel_drawn;
 }
+
+/*
+ * WHILE PLAYING
+ */
+
+static pp_team_t
+SCR_MatchTeam(int playernum)
+{
+	return playernum >= 0 && playernum < MAX_CLIENTS && strstr(cl.clientinfo[playernum].cinfo, "/red") ?
+		PP_TEAM_RED : PP_TEAM_GREEN;
+}
+
+static const char *
+SCR_MatchClock(int seconds)
+{
+	return va("%d:%02d", seconds / 60, seconds % 60);
+}
+
+/* The table is up, so everything it says can go. */
+static qboolean
+SCR_MatchTableShown(const player_state_t *ps, qboolean primary)
+{
+	const short *stats = ps->stats;
+
+	if (!(stats[STAT_LAYOUTS] & 1))
+	{
+		return false;
+	}
+	if (stats[STAT_HEALTH] <= 0 && !stats[STAT_SPECTATOR])
+	{
+		return primary && CL_ScoresHeld();
+	}
+	return !primary || !CL_ScoresReleased();
+}
+
+/* The strip on top tells flags, rounds and players left. It is not needed
+ * beside the table or the death card. Who is out in Survival waits long enough
+ * to want it. */
+static qboolean
+SCR_MatchStripHidden(const player_state_t *ps)
+{
+	const short *stats = ps->stats;
+
+	return SCR_MatchPanelsWork(ps) && (SCR_MatchTableShown(ps, ps == &cl.frame.playerstate) ||
+		(stats[STAT_HEALTH] <= 0 && !stats[STAT_SPECTATOR] && stats[STAT_MATCH_MODE] != MATCH_SURVIVAL));
+}
+
+/* Who leads apart from the viewer. False if there is nobody else. */
+static qboolean
+SCR_MatchRival(const player_state_t *ps, char *name, size_t size, int *score)
+{
+	int player = ps->stats[STAT_RIVAL_PLAYER] - 1;
+
+	if ((ps->stats[STAT_LAYOUTS] & LAYOUT_TEAM_DEATHMATCH) || player < 0 || player >= MAX_CLIENTS)
+	{
+		return false;
+	}
+	Q_strlcpy(name, cl.clientinfo[player].name, size);
+	*score = ps->stats[STAT_RIVAL_SCORE];
+	return true;
+}
+
+/* The same in one line, for a view that has no room for the card. */
+qboolean
+SCR_MatchScoreLine(const player_state_t *ps, char *text, size_t size)
+{
+	match_goal_t goal;
+	char name[11];
+	int score;
+
+	if (!SCR_MatchPanelsWork(ps) || !SCR_MatchGoal(&goal))
+	{
+		return false;
+	}
+	text[0] = 0;
+	if (!ps->stats[STAT_SPECTATOR])
+	{
+		Com_sprintf(text, size, "YOU %d  ", ps->stats[STAT_FRAGS]);
+	}
+	if (SCR_MatchRival(ps, name, sizeof(name), &score))
+	{
+		Q_strlcat(text, va("%s %d  ", name, score), size);
+	}
+	Q_strlcat(text, SCR_MatchGoalWords(&goal), size);
+	return true;
+}
+
+/* Corners of the full-screen view. */
+static match_canvas_t
+SCR_MHCorner(int x, int y, float scale)
+{
+	match_canvas_t c = {x, y, fmaxf(scale / 3, 0.5f)};
+	return c;
+}
+
+/* Your score, the best other one and the goal. */
+static void
+SCR_DrawScoreCard(const player_state_t *ps, int playernum, int right, int y, float scale)
+{
+	enum { WIDE = 328 };
+	const short *stats = ps->stats;
+	qboolean teams = (stats[STAT_LAYOUTS] & LAYOUT_TEAM_DEATHMATCH) != 0;
+	match_canvas_t c = SCR_MHCorner(right, y, scale);
+	match_goal_t goal;
+	float top = 38;
+
+	if (!SCR_MatchTableShown(ps, true) && SCR_MatchGoal(&goal))
+	{
+		struct { char name[16]; int score; qboolean own; } rows[2];
+		int count = 0;
+		char words[24];
+
+		SCR_MHFill(&c, -WIDE, 0, WIDE, 36, PP_UI_SURFACE);
+		SCR_MHFill(&c, -WIDE, 0, WIDE, 3, PP_UI_BRASS);
+		Q_strlcpy(words, SCR_MatchGoalWords(&goal), sizeof(words));
+		SCR_MHText(&c, -WIDE + 13, 12, 16, words, true);
+		if (goal.minutes)
+		{
+			const char *left = SCR_MatchClock(Q_max(0, (int)ceilf(goal.minutes * 60 - cl.frame.servertime / 1000.0f)));
+
+			if (strlen(words) + strlen(left) < 20)
+			{
+				SCR_MHTextRight(&c, -14, 12, 16, left, false);
+			}
+		}
+
+		if (teams)
+		{
+			for (; count < 2; count++)
+			{
+				Q_strlcpy(rows[count].name, count ? "RED" : "GREEN", sizeof(rows[count].name));
+				rows[count].score = stats[count ? STAT_TEAM_RED_SCORE : STAT_TEAM_GREEN_SCORE];
+				rows[count].own = !stats[STAT_SPECTATOR] && SCR_MatchTeam(playernum) == (count ? PP_TEAM_RED : PP_TEAM_GREEN);
+			}
+		}
+		else
+		{
+			qboolean rival = SCR_MatchRival(ps, rows[0].name, sizeof(rows[0].name), &rows[0].score);
+			int chase = stats[STAT_CHASE] - CS_PLAYERSKINS;
+
+			rows[0].own = false;
+			count = rival;
+			if (!stats[STAT_SPECTATOR])
+			{
+				int own = rival && stats[STAT_FRAGS] < rows[0].score;
+
+				if (!own)
+				{
+					rows[1] = rows[0];
+				}
+				Q_strlcpy(rows[own].name, "YOU", sizeof(rows[own].name));
+				rows[own].score = stats[STAT_FRAGS];
+				rows[own].own = true;
+				count++;
+			}
+			else if (chase >= 0 && chase < MAX_CLIENTS && (!rival || stats[STAT_FRAGS] >= rows[0].score))
+			{
+				/* The numbers are those of the player in view. */
+				Q_strlcpy(rows[0].name, cl.clientinfo[chase].name, sizeof(rows[0].name));
+				rows[0].score = stats[STAT_FRAGS];
+				count = 1;
+			}
+		}
+		for (int i = 0; i < count; i++, top += 34)
+		{
+			const char *score = va("%d", rows[i].score);
+
+			SCR_MHRow(&c, -WIDE, top, WIDE, 32, rows[i].own);
+			if (teams && !rows[i].own)
+			{
+				SCR_MHFill(&c, -WIDE, top, 5, 32, i ? 194 : 61);
+			}
+			/* A long name gets smaller letters, not a cut. */
+			float size = SCR_MHFit(&c, rows[i].name, 20, WIDE - 28 - 20 * ((int)strlen(score) + 0.5f));
+			SCR_MHTextRight(&c, -14, top + 6, 20, score, rows[i].own);
+			SCR_MHText(&c, -WIDE + 14, top + 6 + (20 - size) / 2, size, rows[i].name, rows[i].own);
+		}
+		if (teams && !stats[STAT_SPECTATOR])
+		{
+			SCR_MHFill(&c, -WIDE, top, WIDE, 28, PP_UI_SURFACE);
+			SCR_MHText(&c, -WIDE + 14, top + 6, 16, "YOU", false);
+			SCR_MHTextRight(&c, -14, top + 6, 16, va("%d", stats[STAT_FRAGS]), false);
+			top += 30;
+		}
+		top += 4;
+	}
+	else
+	{
+		top = 0;
+	}
+
+	const char *icon = SCR_HUDStatIcon(stats[STAT_SPRUES_ICON]);
+	if (!strcmp(icon, PP_SPRUES_ICON))
+	{
+		char sprues[16];
+		int side = SCR_MHSize(&c, 26);
+
+		Com_sprintf(sprues, sizeof(sprues), "%u", (unsigned)(((uint32_t)(uint16_t)stats[STAT_SPRUES_HIGH] << 16) |
+			(uint16_t)stats[STAT_SPRUES_LOW]));
+		float wide = 90 + 20 * Q_max(2, (int)strlen(sprues));
+		SCR_MHFill(&c, -wide, top, wide, 32, PP_UI_SURFACE);
+		SCR_MHTextRight(&c, -76, top + 6, 20, sprues, false);
+		Draw_StretchPic(c.x - (int)(44 * c.unit), c.y + (int)((top + 3) * c.unit), side, side, (char *)icon);
+	}
+}
+
+/* A number of the corner bar with its icon or word. Returns its width. */
+static float
+SCR_DrawCornerPlate(const match_canvas_t *c, float x, qboolean right, int value, const char *icon,
+	const char *word, qboolean icon_first, int color)
+{
+	enum { DIGIT = 40, PAD = 10, GAP = 9 };
+	const char *digits = va("%d", value);
+	int count = (int)strlen(digits), w = 0, h = 0;
+	float side = icon ? 40 : 20 * strlen(word);
+	float wide = 2 * PAD + GAP + side + DIGIT * count;
+	qboolean red = color == 1;
+
+	if (right)
+	{
+		x -= wide;
+	}
+	SCR_MHFill(c, x, 0, wide, 60, color == 2 ? PP_UI_EDGE : PP_UI_SURFACE);
+	SCR_MHFill(c, x, 0, wide, 3, PP_UI_BRASS);
+	float at = icon_first ? x + PAD : x + PAD + DIGIT * count + GAP;
+	if (icon)
+	{
+		Draw_GetPicSize(&w, &h, icon);
+	}
+	if (w > 0 && h > 0)
+	{
+		float fit = side * c->unit / Q_max(w, h);
+
+		Draw_StretchPic(c->x + (int)(at * c->unit + (side * c->unit - w * fit) / 2),
+			c->y + (int)(31.5f * c->unit - h * fit / 2), Q_max(1, (int)(w * fit)), Q_max(1, (int)(h * fit)), (char *)icon);
+	}
+	else if (word)
+	{
+		SCR_MHText(c, at, 22, 20, word, false);
+	}
+	at = icon_first ? x + PAD + side + GAP : x + PAD;
+	for (int i = 0; i < count; i++)
+	{
+		/* The digit is 15 of 16 pixels wide and 21 of 24 high. */
+		Draw_PicScaled(c->x + (int)((at + 7 + i * DIGIT) * c->unit + 0.5f), c->y + (int)(14 * c->unit + 0.5f),
+			sb_nums[red][digits[i] == '-' ? STAT_MINUS : digits[i] - '0'], c->unit * 5 / 3);
+	}
+	return wide;
+}
+
+static void
+SCR_DrawCornerBar(const player_state_t *ps, float scale)
+{
+	const short *stats = ps->stats;
+	match_canvas_t c = SCR_MHCorner(0, 0, scale);
+	qboolean vehicle = ps->pmove.pm_type == PM_VEHICLE || (stats[STAT_LAYOUTS] & LAYOUT_HELICOPTER_PILOT);
+	const char *grenades = SCR_HUDStatIcon(stats[STAT_GRENADE_ICON]);
+	float x = 24, right = -24;
+
+	c.y = viddef.height - (int)(84 * c.unit);
+	x += 6 + SCR_DrawCornerPlate(&c, x, false, stats[STAT_HEALTH],
+		vehicle || !SCR_HUDStatIcon(stats[STAT_HEALTH_ICON])[0] ? NULL : SCR_HUDStatIcon(stats[STAT_HEALTH_ICON]),
+		vehicle ? "HULL" : "HP", true, stats[STAT_HEALTH] <= 25 ? 1 : (stats[STAT_FLASHES] & 1) ? 2 : 0);
+	if (stats[STAT_ARMOR] > 0)
+	{
+		const char *icon = SCR_HUDStatIcon(stats[STAT_ARMOR_ICON]);
+
+		SCR_DrawCornerPlate(&c, x, false, stats[STAT_ARMOR], icon[0] ? icon : NULL, "AR", true,
+			(stats[STAT_FLASHES] & 2) ? 2 : 0);
+	}
+	c.x = viddef.width;
+	if (!strcmp(grenades, "a_grenades") || !strcmp(grenades, "a_spores") ||
+		!strncmp(grenades, "a_throwable_", sizeof("a_throwable_") - 1))
+	{
+		right -= 6 + SCR_DrawCornerPlate(&c, right, true, stats[STAT_GRENADES], grenades, "", false, 0);
+	}
+	if (stats[STAT_AMMO] >= 0 && stats[STAT_AMMO_ICON])
+	{
+		const char *icon = SCR_HUDStatIcon(stats[STAT_AMMO_ICON]);
+
+		SCR_DrawCornerPlate(&c, right, true, stats[STAT_AMMO], icon[0] ? icon : NULL, "AM", false,
+			stats[STAT_AMMO] <= 5 ? 1 : 0);
+	}
+}
+
+/* Strips, card and corner bar of the full-screen view. False: draw the older ones. */
+static qboolean
+SCR_DrawMatchHUD(const player_state_t *ps, float scale)
+{
+	int margin = (int)(6 * scale), line = (int)(16 * scale), y = margin;
+	int right = viddef.width - (int)(8 * scale);
+	/* As much room on both sides as the card takes, or the card goes below. */
+	int width = viddef.width - 2 * (int)(368 * fmaxf(scale / 3, 0.5f));
+	qboolean beside = width >= 40 * 8;
+
+	if (!SCR_MatchPanelsWork(ps))
+	{
+		return false;
+	}
+	if (!beside)
+	{
+		width = viddef.width;
+	}
+	int x = (viddef.width - width) / 2;
+	if (SCR_DrawObjective(ps, x, y, width, scale))
+	{
+		y += line;
+	}
+	SCR_DrawScoreCard(ps, cl.playernum, right, beside ? margin : y, scale);
+	return true;
+}
