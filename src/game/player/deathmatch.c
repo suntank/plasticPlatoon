@@ -606,6 +606,7 @@ DM_RewardFrag(edict_t *player, edict_t *victim)
 		DM_DropSprues(victim);
 	}
 	DM_AddStat(&round->stats[DM_FRAGS], 1);
+	Progress_Frag(player);
 	QM_CreditSprues(player, reward, false);
 }
 
@@ -624,6 +625,7 @@ DM_AwardMatchSprues(void)
 	qboolean teams = DM_IsTeamMatch();
 
 	MatchLog_MatchEnd();
+	Progress_MatchEnd();
 	memset(results, 0, sizeof(results));
 	memset(&match_winner, 0, sizeof(match_winner));
 	if (teams)
@@ -764,6 +766,16 @@ DM_SendAwards(const edict_t *player)
 		Q_strlcat(layout, va(DM_WINNER_LAYOUT "%d %d \"%s\" \"%s\" %d %d\n", match_winner.count,
 			match_winner.score, match_winner.names[0], match_winner.names[1],
 			match_winner.playernums[0], match_winner.playernums[1]), sizeof(layout));
+	}
+	char first[32], second[32];
+	if (Progress_BestLines(player, first, second))
+	{
+		/* All or nothing: a cut comment would show half a name. */
+		const char *best = va(DM_BEST_LAYOUT "\"%s\" \"%s\"\n", first, second);
+		if (strlen(layout) + strlen(best) < sizeof(layout))
+		{
+			Q_strlcat(layout, best, sizeof(layout));
+		}
 	}
 	gi.WriteByte(svc_layout);
 	gi.WriteString(layout);
