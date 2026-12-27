@@ -52,6 +52,9 @@ static void check_letters(void)
     }
 }
 
+struct sfx_s *S_RegisterSound(const char *name) { (void)name; return NULL; }
+void S_StartSound(vec3_t origin, int entnum, int entchannel, struct sfx_s *sfx, float volume, float attenuation, float timeofs)
+{ (void)origin; (void)entnum; (void)entchannel; (void)sfx; (void)volume; (void)attenuation; (void)timeofs; }
 static qboolean scores_held, scores_released;
 qboolean CL_ScoresHeld(void) { return scores_held; }
 qboolean CL_ScoresReleased(void) { return scores_released; }
@@ -1012,6 +1015,56 @@ static void test_monstrosity(void)
     puts("Monstrosity splatter stays in its viewport, clears the reticle and expires");
 }
 
+static void draw_awards(int width, int height, int before, int after, const char *next, const char *comments)
+{
+    match_setup(width, height, "100 0 1");
+    Com_sprintf(cl.layout, sizeof(cl.layout), "dmawards %d %d xv 16 yv 16 string2 \"MATCH AWARDS\" ", before, after);
+    for (int i = 0; i < DM_AWARD_COUNT; ++i)
+        Q_strlcat(cl.layout, va("yv %d string2 \"Most Sprues Found  +250\" yv %d string \"WWWWWWWW & 11 more (100000)\" ",
+            42 + i * 25, 52 + i * 25), sizeof(cl.layout));
+    Q_strlcat(cl.layout, va("yv 220 string \"%s\" ", next), sizeof(cl.layout));
+    Q_strlcat(cl.layout, comments, sizeof(cl.layout));
+    cl.frame.playerstate.stats[STAT_DM_INTERMISSION] = 105;
+    cl.time = cl.frame.servertime;
+    SCR_DrawDeathmatchAwards(cl.layout, &cl.frame, 0, 0, width, height);
+}
+
+static void test_match_awards(void)
+{
+    static const char table[] = "\n// dmtable 6 1 0 99999 9999 9999 0 2 1 -9999 1 1 0 2 2 5 1 1 0 4 4 1 1 1 0 5 5 1 1 1 0 9 3 -10000 9999 9999 0\n";
+    static const int sizes[][2] = {{1920, 1080}, {3840, 2160}, {1366, 768}, {1280, 720}, {800, 600}, {640, 480}, {320, 240}};
+
+    check_bounds = true;
+    for (int i = 0; i < ARRLEN(sizes); ++i)
+    {
+        for (int wide = 0; wide < 2; ++wide)
+        {
+            draw_awards(sizes[i][0], sizes[i][1], 0, 1500, "Quartermaster opens next", wide ? "" : table);
+            check_letters();
+            assert(strstr(rendered_text, "IN AWARDS"));
+            assert(strstr(rendered_text, "WWWWWWWW & 11 more (100000)") || strstr(rendered_text, "WWWWWWWW&11more(100000)"));
+            assert(!strstr(rendered_text, "9999KILLS,9999DEATHS") == (wide || sizes[i][0] == 320));
+            assert(!strstr(rendered_text, "YOU") == (wide || sizes[i][0] == 320));
+        }
+    }
+    draw_awards(1920, 1080, 40, 40, "Quartermaster opens next", table);
+    assert(strstr(rendered_text, "SHOP OPENS NEXT") && !strstr(rendered_text, "IN AWARDS"));
+    assert(strstr(rendered_text, "1KILL,1DEATH"));
+    draw_awards(1920, 1080, 40, 40, "Next round starting soon", "");
+    assert(strstr(rendered_text, "NEXT ROUND SOON"));
+    /* Letters of a broken size would show slivers of their neighbours. */
+    for (int i = 0; i < cell_count; ++i)
+        assert(cells[i][2] > 0);
+    /* The packet with the awards got lost: the scores sent before are not drawn in their place. */
+    Com_sprintf(cl.layout, sizeof(cl.layout), "client 0 32 1 0 22 0 %s", table);
+    rendered_text[0] = '\0';
+    fills = text_length = cell_count = 0;
+    SCR_DrawDeathmatchAwards(cl.layout, &cl.frame, 0, 0, 1920, 1080);
+    assert(!fills && !text_length && !cell_count);
+    check_bounds = false;
+    puts("Match awards: final scores beside them, no gain, late awards, and screens too small passed");
+}
+
 int main(void)
 {
     setup(240, 240);
@@ -1176,6 +1229,7 @@ int main(void)
     test_campaign_shop();
     test_bag_navigation();
     test_climbing_claw();
+    test_match_awards();
     test_tank_hud();
     test_monstrosity();
     test_hill_marker();

@@ -2447,7 +2447,8 @@ SCR_QMText(const quartermaster_canvas_t *canvas, int x, int y, const char *text,
 	int max_chars, float size, qboolean accent)
 {
 	int sy = canvas->y + (int)(y * canvas->y_scale);
-	float font_scale = size * canvas->scale;
+	/* Whole pixels per letter. In between, neighbouring glyphs bleed in. */
+	float font_scale = Q_max(1, (int)(size * canvas->scale * 8 + 0.01f)) / 8.0f;
 	float advance = 8 * font_scale;
 
 	if (canvas->pixel_text)
@@ -3143,9 +3144,7 @@ SCR_DrawQuartermasterPanel(const quartermaster_panel_t *panel, const cl_qm_purch
 		single ? (panel->respawn ? "UP/DN ROW  ENTER/FIRE SELECT  ESC BACK" :
 			"UP/DN ROW  ENTER/FIRE SELECT") :
 		(panel->respawn || panel->locker) ? "A/D TABS  ENTER/FIRE SELECT  ESC BACK" :
-		panel->deathmatch ? va("UP/DN ROW  A/D OR 1-%d TABS  FIRE", tab_count) :
-		panel->campaign_tabs ? "UP/DN ROW  A/D OR 1-5 TABS  FIRE" :
-		"UP/DN ROW  A/D OR 1-3 TAB  FIRE";
+		va("A/D OR 1-%d TABS  ENTER/FIRE SELECT", panel->deathmatch ? tab_count : panel->campaign_tabs ? 5 : 3);
 #endif
 	SCR_QMText(&canvas, 20, 232, controls, 38, 0.875f, false);
 
@@ -4078,24 +4077,42 @@ SCR_DMReadAwards(char *layout, dm_award_card_t *cards, int *before, int *balance
 	return true;
 }
 
+#include "cl_matchhud.inc"
+
 static void
-SCR_DMDrawAwardCard(const quartermaster_canvas_t *canvas, const dm_award_card_t *card,
-	int y, int age, float scene)
+SCR_DMDrawAwardCard(const quartermaster_canvas_t *canvas, const match_canvas_t *panels,
+	const dm_award_card_t *card, int i, int age, float scene, qboolean narrow)
 {
+	int y = 51 + i * 22;
+	int width = narrow ? 173 : 292;
 	float arrival = SCR_QMFade(age / 350.0f);
 	float sweep = SCR_QMFade((age - 80) / 540.0f);
 	int x = 14 + (int)(10 * (1.0f - arrival));
 	qboolean awarded = strcmp(card->winner, "No winner") != 0;
 
 	Draw_SetUIOpacity(scene * arrival * (awarded ? 1.0f : 0.62f));
-	SCR_QMFill(canvas, x, y, 292, 20, card->won ? PP_UI_FOCUS : PP_UI_ROW);
+	SCR_QMFill(canvas, x, y, width, 20, card->won ? PP_UI_FOCUS : PP_UI_ROW);
 	if (card->won)
 	{
 		SCR_QMFill(canvas, x, y, 2, 20, PP_UI_BRASS);
 		if (sweep > 0 && sweep < 1)
 		{
-			SCR_QMFill(canvas, x + 2, y + 19, (int)(286 * sweep), 1, PP_UI_BRASS);
+			SCR_QMFill(canvas, x + 2, y + 19, (int)((width - 6) * sweep), 1, PP_UI_BRASS);
 		}
+	}
+	if (narrow)
+	{
+		/* The letters of the final scores beside it. */
+		float left = 4.5f * x - 720, top = 229.5f + 99 * i;
+
+		SCR_MHText(panels, left + 24, top + 12, 24, card->title, card->won);
+		SCR_MHText(panels, left + 24, top + 52, SCR_MHFit(panels, card->winner, 20, 4.5f * width - 48), card->winner, card->won);
+		if (awarded)
+		{
+			SCR_QMPicture(canvas, x + 158, y + 2, 9, 9, "i_sprues.png");
+			SCR_MHTextRight(panels, left + 4.5f * 154, top + 12, 24, va("+%d", card->reward), card->won);
+		}
+		return;
 	}
 	SCR_QMText(canvas, x + 8, y + 2, card->title, 24, 1.0f, card->won);
 	SCR_QMText(canvas, x + 8, y + 11, card->winner, 35, 0.875f, false);
@@ -4104,6 +4121,41 @@ SCR_DMDrawAwardCard(const quartermaster_canvas_t *canvas, const dm_award_card_t 
 		SCR_QMPicture(canvas, x + 269, y + 4, 12, 12, "i_sprues.png");
 		SCR_QMText(canvas, x + 231, y + 5, va("+%d", card->reward), 4, 1.125f, card->won);
 	}
+}
+
+/* The final scores, on the same grid as the awards. */
+static void
+SCR_DMDrawFinalScore(const match_canvas_t *c, const match_row_t *row, int i, qboolean own)
+{
+	enum { LEFT = 1102 - 960, WIDE = 514 };
+	float top = 229.5f + 99 * i;
+	char score[16];
+
+	Com_sprintf(score, sizeof(score), "%d", row->score);
+	SCR_MHRow(c, LEFT, top, WIDE, 90, own);
+	SCR_MHTextRight(c, LEFT + 46, top + 12, 24, va("%d", row->rank), own);
+	SCR_MHText(c, LEFT + 70, top + 12, 24,
+		own ? "YOU" : va("%.*s", Q_min(13, 17 - (int)strlen(score)), cl.clientinfo[row->player].name), own);
+	SCR_MHTextRight(c, LEFT + WIDE - 18, top + 12, 24, score, own);
+
+	const char *line = va("%d KILL%s, %d DEATH%s", row->kills, row->kills == 1 ? "" : "S",
+		row->deaths, row->deaths == 1 ? "" : "S");
+	SCR_MHText(c, LEFT + 70, top + 52, SCR_MHFit(c, line, 20, WIDE - 80), line, false);
+}
+
+static int
+SCR_FramePlayer(const frame_t *frame)
+{
+	for (int i = 1; i < SS_MAX_LOCAL_PLAYERS && frame != &cl.frame; i++)
+	{
+		const ss_local_player_t *slot = SS_GetSlot(i);
+
+		if (slot && frame == &slot->frame)
+		{
+			return slot->playernum;
+		}
+	}
+	return cl.playernum;
 }
 
 void
@@ -4128,7 +4180,9 @@ SCR_DrawDeathmatchAwards(char *layout, const frame_t *frame, int left, int top, 
 	qboolean has_winner;
 	float scene;
 
-	if (scale <= 0)
+	/* A lost packet can hold back the awards while the snapshot already asks for
+	 * them. Until they arrive, the layout is still the old score list. */
+	if (scale <= 0 || strncmp(layout, "dmawards ", 9))
 	{
 		return;
 	}
@@ -4169,6 +4223,11 @@ SCR_DrawDeathmatchAwards(char *layout, const frame_t *frame, int left, int top, 
 	SCR_DMDrawBest(&canvas, layout);
 	SCR_QMFill(&canvas, 20, 44, (int)(280 * SCR_QMFade((time - 1250) / 1100.0f)), 1, PP_UI_BRASS);
 
+	match_row_t rows[DM_TABLE_ROWS];
+	match_canvas_t panels = SCR_MHPanels(left, top, width, height);
+	/* Only where its small letters can be read. */
+	int scores = panels.unit * 20 >= 8 ? Q_min(DM_AWARD_COUNT, SCR_ReadMatchTable(layout, rows)) : 0;
+
 	for (int i = 0; i < DM_AWARD_COUNT; i++)
 	{
 		int age = time - DM_AWARDS_FIRST - i * DM_AWARDS_INTERVAL;
@@ -4176,7 +4235,12 @@ SCR_DrawDeathmatchAwards(char *layout, const frame_t *frame, int left, int top, 
 		{
 			break;
 		}
-		SCR_DMDrawAwardCard(&canvas, &cards[i], 51 + i * 22, age, scene);
+		if (i < scores)
+		{
+			Draw_SetUIOpacity(scene * SCR_QMFade(age / 350.0f));
+			SCR_DMDrawFinalScore(&panels, &rows[i], i, rows[i].player == SCR_FramePlayer(frame));
+		}
+		SCR_DMDrawAwardCard(&canvas, &panels, &cards[i], i, age, scene, scores > 0);
 		SCR_DMAwardCue(&dm_award_audio.reveals, i, age, "misc/menu2.wav", 0.80f);
 		if (cards[i].won && cards[i].reward > 0 && before >= 0 && gain < balance - before)
 		{
@@ -4197,7 +4261,9 @@ SCR_DrawDeathmatchAwards(char *layout, const frame_t *frame, int left, int top, 
 		SCR_QMPicture(&canvas, 22, 200, 15, 15, "i_sprues.png");
 		SCR_QMText(&canvas, 44, 197, "SPRUES", 6, 0.875f, false);
 		SCR_QMText(&canvas, 44, 207, va("%d", before + gain), 10, 1.5f, true);
-		SCR_QMText(&canvas, 168, 203, va("+%d IN AWARDS", gain), 16, 1.0f, true);
+		const char *next = balance > before ? va("+%d IN AWARDS", gain) :
+			strstr(layout, "\"Quartermaster opens next\"") ? "SHOP OPENS NEXT" : "NEXT ROUND SOON";
+		SCR_QMText(&canvas, 300 - 8 * (int)strlen(next), 203, next, 16, 1.0f, true);
 	}
 	Draw_SetUIOpacity(1.0f);
 }
@@ -4582,7 +4648,6 @@ SCR_DrawQuartermaster(char *layout, const frame_t *frame, const cl_qm_purchase_t
 	Draw_SetUIOpacity(1.0f);
 }
 
-#include "cl_matchhud.inc"
 
 static const char *
 SCR_GameBirdStatIcon(const player_state_t *ps, int stat, const char *fallback)

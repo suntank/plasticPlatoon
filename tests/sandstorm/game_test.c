@@ -1081,7 +1081,7 @@ static void test_deathmatch_rewards(void)
     assert(!strcmp(music_track, PP_DM_MUSIC_PREFIX PP_MISSION_COMPLETE_MUSIC));
     assert(first->client->quartermaster.progress.sprues == 43 + 50 + 25 + 25 + 25);
     assert(second->client->quartermaster.progress.sprues == 25 + 25 + 25);
-    assert(strstr(layouts[1], "MATCH AWARDS") && strstr(layouts[1], "2-way tie"));
+    assert(strstr(layouts[1], "MATCH AWARDS") && strstr(layouts[1], "& 1 more"));
     assert(!strncmp(layouts[1], "dmawards 43 168 ", strlen("dmawards 43 168 ")));
     assert(strstr(layouts[2], "Most Healthy") && strstr(layouts[2], "+75 awards"));
     assert(strstr(layouts[1], DM_WINNER_LAYOUT "1 3 \"Green\" \"\" 0 -1\n"));
@@ -1273,7 +1273,7 @@ static void test_deathmatch_upgrades(void)
     DM_AwardMatchSprues();
     DM_SendAwards(player);
     assert(wallet->sprues == 71 + 150 + 75 + 75 + 75);
-    assert(strstr(layout_message, "Most Frags  +150") && strstr(layout_message, "+375 awards"));
+    assert(strstr(layout_message, "Most Kills  +150") && strstr(layout_message, "+375 awards"));
     deathmatch = &zero;
     puts("Multiplayer upgrade prices, all Bandolier caps, fractional bonuses and awards passed");
 }

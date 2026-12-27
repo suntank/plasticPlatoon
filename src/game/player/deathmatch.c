@@ -14,7 +14,7 @@ static const struct
 	const char *name;
 	int sprues;
 } awards[DM_METRIC_COUNT] = {
-	[DM_FRAGS] = {"Most Frags", 50},
+	[DM_FRAGS] = {"Most Kills", 50},
 	[DM_DEATHS] = {"Most Deaths", 25},
 	[DM_AMMO] = {"Most Ammo", 25},
 	[DM_HEALTH] = {"Most Healthy", 25},
@@ -736,8 +736,8 @@ DM_SendAwards(const edict_t *player)
 
 		if (results[i].winners > 1)
 		{
-			Com_sprintf(winner, sizeof(winner), "%.8s / %d-way tie (%d)",
-				won ? "You" : results[i].name, results[i].winners, results[i].best);
+			Com_sprintf(winner, sizeof(winner), "%s & %d more (%d)",
+				won ? "You" : results[i].name, results[i].winners - 1, results[i].best);
 		}
 		else if (results[i].winners)
 		{
@@ -777,6 +777,7 @@ DM_SendAwards(const edict_t *player)
 			Q_strlcat(layout, best, sizeof(layout));
 		}
 	}
+	DM_AppendTable(layout, sizeof(layout), player, 6);
 	gi.WriteByte(svc_layout);
 	gi.WriteString(layout);
 }

@@ -182,7 +182,7 @@ TestRounds(void)
 	assert(strlen(layout) < 1024 && strstr(layout, DM_WINNER_LAYOUT));
 	const char *corner = strstr(layout, DM_BEST_LAYOUT);
 	assert(corner && strstr(layout, DM_BEST_LAYOUT "\"NEW BEST: 99998 KILLS\" \"BY WWWWWWWWWWWWWWW\"\n"));
-	assert(layout[strlen(layout) - 1] == '\n');
+	assert(strstr(layout, DM_TABLE_LAYOUT "3 ") && layout[strlen(layout) - 1] == '\n');
 	printf("Longest awards: %d of 1023 bytes\n", (int)strlen(layout));
 
 	/* A mode of its own has no best round. */
