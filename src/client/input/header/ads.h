@@ -4,7 +4,7 @@
 /* Shared by primary and split-screen input. Angles here exclude kick/recoil. */
 typedef struct
 {
-	qboolean was_ads;
+	qboolean was_aiming;
 	qboolean active;
 	qboolean manual_pitch_pending;
 	float start_pitch;
@@ -64,11 +64,16 @@ PP_ADSAngleDelta(float angle)
 	return angle;
 }
 
+/* Ladder tilt and ADS both hold the camera away from level. Start the
+ * return only after the last of them ends, from the actual camera pitch
+ * after ladder free-aim has removed its offset. */
 static inline void
-PP_UpdateADSLevel(pp_ads_level_t *state, vec3_t angles, qboolean ads,
-	qboolean enabled, qboolean manual_pitch, float delta_pitch, float seconds,
-	float duration)
+PP_UpdateGameBirdLevel(pp_ads_level_t *state, vec3_t angles, qboolean ads,
+	qboolean on_ladder, qboolean enabled, qboolean manual_pitch, float delta_pitch,
+	float seconds, float duration)
 {
+	qboolean aiming = ads || on_ladder;
+
 	if (!enabled || !isfinite(duration) || duration <= 0)
 	{
 		memset(state, 0, sizeof(*state));
@@ -78,7 +83,7 @@ PP_UpdateADSLevel(pp_ads_level_t *state, vec3_t angles, qboolean ads,
 	delta_pitch = PP_ADSAngleDelta(delta_pitch);
 	manual_pitch = manual_pitch || state->manual_pitch_pending;
 	state->manual_pitch_pending = false;
-	if (state->was_ads && !ads && !manual_pitch)
+	if (state->was_aiming && !aiming && !manual_pitch)
 	{
 		state->active = true;
 		state->start_pitch = angles[PITCH];
@@ -87,8 +92,8 @@ PP_UpdateADSLevel(pp_ads_level_t *state, vec3_t angles, qboolean ads,
 		state->delta_pitch = delta_pitch;
 		state->elapsed = 0;
 	}
-	state->was_ads = ads;
-	if (ads || manual_pitch ||
+	state->was_aiming = aiming;
+	if (aiming || manual_pitch ||
 		fabsf(PP_ADSAngleDelta(delta_pitch - state->delta_pitch)) > 0.01f)
 	{
 		state->active = false;

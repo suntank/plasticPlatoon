@@ -83,7 +83,11 @@ void SCR_DrawViewportLayout(char *layout, const frame_t *frame, int playernum, i
 void SCR_DrawCenterStringInRect(const char *str, int left, int top, int width, int height, float scale) { (void)str; (void)left; (void)top; (void)width; (void)height; (void)scale; }
 void SCR_CheckDrawPrimaryCenterStringInRect(int left, int top, int width, int height, float scale) { (void)left; (void)top; (void)width; (void)height; (void)scale; }
 int CL_UserCommandMsec(void) { return 16; }
-void CL_LadderAimInput(pp_ladder_aim_input_t *in, unsigned short pm_flags, int pm_time, const pmove_state_t *frame, float seconds, float fov_x, float fov_y, qboolean ads) { memset(in, 0, sizeof(*in)); }
+void CL_LadderAimInput(pp_ladder_aim_input_t *in, unsigned short pm_flags, int pm_time, const pmove_state_t *frame, float seconds, float fov_x, float fov_y, qboolean ads)
+{
+	memset(in, 0, sizeof(*in));
+	in->on_ladder = frame && (pm_flags & PMF_ON_LADDER);
+}
 qboolean NET_CompareAdr(netadr_t a, netadr_t b) { return false; }
 int NET_GetLoopbackSlot(netsrc_t sock) { return loopback_slot; }
 void NET_SetLoopbackSlot(netsrc_t sock, int slot) { loopback_slot = slot; }
@@ -630,9 +634,23 @@ static void test_secondary_ads_level_and_mouse(void)
 	assert(fabsf(p2->viewangles[PITCH] - 6) < 0.001f);
 	SS_BuildSlotCmd(p2, cls.nframetime);
 	assert(fabsf(p2->viewangles[PITCH]) < 0.001f);
+	/* Releasing ADS on the ladder waits for the actual dismount. */
+	p2->snapshot_valid = true;
+	p2->frame.playerstate.pmove.pm_flags = PMF_ON_LADDER;
+	p2->viewangles[PITCH] = -45;
+	p2->ads_down = true;
+	SS_BuildSlotCmd(p2, cls.nframetime);
+	p2->ads_down = false;
+	SS_BuildSlotCmd(p2, cls.nframetime);
+	assert(p2->viewangles[PITCH] == -45 && !p2->gb_autolevel.active);
+	p2->frame.playerstate.pmove.pm_flags = 0;
+	SS_BuildSlotCmd(p2, cls.nframetime);
+	assert(fabsf(p2->viewangles[PITCH] + 27) < 0.001f);
+	SS_BuildSlotCmd(p2, cls.nframetime);
+	SS_BuildSlotCmd(p2, cls.nframetime);
+	assert(fabsf(p2->viewangles[PITCH]) < 0.001f);
 	assert(SS_AssignSlotDevice(1, 1));
 	p2->ads_down = true;
-	p2->snapshot_valid = true;
 	p2->frame.playerstate.fov = 90;
 	p2->scope_fov = 11.25f; /* the sniper scope, 10.2x */
 	assert(SS_AddDeviceMouseMotion(1, 20, 10));

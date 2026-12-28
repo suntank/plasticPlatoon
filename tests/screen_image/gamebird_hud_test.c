@@ -21,7 +21,7 @@ static qboolean check_text_bounds, check_range_bounds;
 static int text_rows, text_y, text_length;
 static char rendered_text[1024];
 static int tier_width;
-static int badges, meter_fill, meter_color;
+static int badges, meter_fill, meter_color, badge_x, badge_y, meter_right, meter_y;
 static char meter_label[32];
 static char portrait[MAX_QPATH];
 static int tank_icons;
@@ -120,6 +120,7 @@ void Draw_Fill(int x, int y, int w, int h, int c)
         assert(c == 4097 + x - (scr_vrect.width - 1));
     }
     ++fills;
+    if (h == 4 && c == PP_UI_EDGE) { meter_right = x + w; meter_y = y; }
     if (h == 4 && c != PP_UI_EDGE) { meter_fill = w; meter_color = c; }
     if (c == PP_UI_BRASS && x >= 196 && x <= 202 && y >= 115 && y <= 120)
         tier_width = w;
@@ -134,7 +135,11 @@ void Draw_StretchPic(int x, int y, int w, int h, const char *name)
     if (!strcmp(name, "a_rockets")) tank_icons |= 1;
     if (!strcmp(name, "a_bullets")) tank_icons |= 2;
     if (!strncmp(name, "pp_perk_", 8) || !strncmp(name, "pp_ult_", 7) ||
-        !strncmp(name, "pp_mut_", 7) || !strncmp(name, "pp_zult_", 8)) badges++;
+        !strncmp(name, "pp_mut_", 7) || !strncmp(name, "pp_zult_", 8))
+    {
+        if (!badges) { badge_x = x; badge_y = y; }
+        badges++;
+    }
     if (!strncmp(name, "pp_qm_", 6)) Q_strlcpy(portrait, name, sizeof(portrait));
     if (check_bounds)
         assert(x >= 0 && y >= 0 && x + w <= viddef.width && y + h <= viddef.height);
@@ -279,6 +284,8 @@ static void test_loadout(void)
     badges = 0;
     SCR_DrawStats();
     assert(badges == 3 && meter_fill == 36 && strstr(meter_label, "50%"));
+    /* One row, after the weapon and before a three-digit grenade count. */
+    assert(badge_y == 4 && badge_x >= 28 && meter_y < 22 && meter_right <= 172);
     ps->stats[STAT_DM_CHARGE] = 100;
     cls.realtime = 0;
     SCR_DrawStats();
@@ -389,7 +396,8 @@ static void test_loadout(void)
     SCR_QMDrawMenu(mutations, &cl.qm_purchase, 0, 0, 240, 240, false, false);
     assert(!strcmp(portrait, "pp_qm_mut_tentacles.jpg"));
     assert(strstr(rendered_text, "Mutations 2/2") && strstr(rendered_text, "Z-ULTS"));
-    assert(strstr(rendered_text, "1-5 TABS") && strstr(rendered_text, "PERKS"));
+    assert(strstr(rendered_text, "1-5 TABS") && strstr(rendered_text, "MUTATE"));
+    assert(!strstr(rendered_text, "PERKS")); /* Only the three tabs around the focus. */
     setup(1152, 648);
     SCR_QuartermasterPurchase("quartermaster qmzup 00010 xv 16 qmdm qmbuy 3 1 60 10 ", &cl.qm_purchase);
     assert(cl.qm_purchase.upgrade == QM_REANIMATION);
@@ -460,6 +468,13 @@ static void test_campaign_shop(void)
     {
         setup(size, size);
         SCR_QMDrawMenu(perks, &cl.qm_purchase, 0, 0, size, size, false, false);
+        if (size == 120)
+        {
+            check_letters();
+            assert(strstr(rendered_text, "Thermal Vision") && strstr(rendered_text, "OWNED 125"));
+            assert(strstr(rendered_text, "scan 512") && strstr(rendered_text, "A/D Tabs Enter"));
+            continue;
+        }
         assert(strstr(rendered_text, "PERKS 2/3") && strstr(rendered_text, "ULTS"));
         assert(strstr(rendered_text, "1-5 TABS") && strstr(rendered_text, "Squad ready 1/2"));
         assert(strstr(rendered_text, "OWNED    125") && strstr(rendered_text, "scan 512 units"));
@@ -534,7 +549,12 @@ static void test_bag_navigation(void)
         {
             setup(size, size);
             SCR_QMDrawMenu(tab, &cl.qm_purchase, 0, 0, size, size, false, pad);
-            assert(strstr(rendered_text, "PERKS") && strstr(rendered_text, "BAGS"));
+            if (size == 120)
+            {
+                check_letters();
+                assert(strstr(rendered_text, "Bags") && strstr(rendered_text, "225 Sprues"));
+            }
+            else assert(strstr(rendered_text, "PERKS") && strstr(rendered_text, "BAGS"));
             assert(strstr(rendered_text, pad ? "[A] Visit counter" : "[Enter] Visit counter"));
             setup(size, size);
             SCR_QMDrawMenu(grid, &cl.qm_purchase, 0, 0, size, size, false, pad);
@@ -761,6 +781,47 @@ static void test_hill_marker(void)
     SCR_DrawHillMarker(&view, &cl.frame.playerstate, 3);
     assert(!fills);
     puts("Flag marker: drawn on the way, gone at the flag, for the dead and for spectators");
+}
+
+static void test_handheld_scores(void)
+{
+    for (int n = 1; n <= DM_TABLE_ROWS; n++)
+    {
+        setup(240, 240);
+        check_bounds = strings_too = true;
+        cl.playernum = 0;
+        cl.frame.playerstate.stats[STAT_LAYOUTS] = LAYOUT_DEATHMATCH | 1 |
+            (n % 2 ? LAYOUT_TEAM_DEATHMATCH : 0);
+        Q_strlcpy(cl.layout, "xv 32 yv 32 picn tag1 ", sizeof(cl.layout));
+        for (int i = 0; i < n; ++i)
+        {
+            Q_strlcpy(cl.clientinfo[i].name, i ? "WWWWWWWWWWWWWWW" : "Gamebird",
+                sizeof(cl.clientinfo[i].name));
+            Q_strlcat(cl.layout, va("client %d %d %d %d 120 35 ", i / 6 * 160,
+                32 + i % 6 * 32, i, i ? -99999 : 42), sizeof(cl.layout));
+        }
+        SCR_DrawLayout();
+        check_letters();
+        assert(strstr(rendered_text, "PLAYER") && strstr(rendered_text, "42Gamebird"));
+        int big = 0, last = 0;
+        for (int i = 0; i < cell_count; ++i)
+        {
+            if (cells[i][2] == 16) big++;
+            last = Q_max(last, cells[i][1] + cells[i][2]);
+        }
+        if (n <= 8) assert(big >= 10);
+        assert(last <= 192 && last >= 20 + n * 10);
+    }
+    setup(240, 240);
+    handheld_score_t split[] = {{"Ace", 10, 0, -1, 1}, {"Mia", -2, 45, -1, 2}};
+    SCR_DrawHandheldScores(split, 2, 0, 0, 240, 240);
+    check_letters();
+    assert(strstr(rendered_text, "10P1Ace") && strstr(rendered_text, "-2P2Mia"));
+    assert(!SCR_UseHandheldScores(120, 120));
+    compact_hud.value = 0;
+    assert(!SCR_UseHandheldScores(240, 240));
+    check_bounds = strings_too = false;
+    puts("Gamebird scores: large type, long names, team totals, local slots and shop clearance passed");
 }
 
 static void test_match_table(void)
@@ -1022,6 +1083,7 @@ static void test_monstrosity(void)
 static void draw_awards(int width, int height, int before, int after, const char *next, const char *comments)
 {
     match_setup(width, height, "100 0 1");
+    compact_hud.value = width <= 240;
     Com_sprintf(cl.layout, sizeof(cl.layout), "dmawards %d %d xv 16 yv 16 string2 \"MATCH AWARDS\" ", before, after);
     for (int i = 0; i < DM_AWARD_COUNT; ++i)
         Q_strlcat(cl.layout, va("yv %d string2 \"Most Sprues Found  +250\" yv %d string \"WWWWWWWW & 11 more (100000)\" ",
@@ -1051,6 +1113,27 @@ static void test_match_awards(void)
             assert(!strstr(rendered_text, "YOU") == (wide || sizes[i][0] == 320));
         }
     }
+    draw_awards(240, 240, 40, 1540, "Quartermaster opens next",
+        DM_BEST_LAYOUT "\"YOUR BEST: 10\" \"TO BEAT: 20, SOMEONE\"\n");
+    check_letters();
+    assert(strstr(rendered_text, "MATCHCOMPLETE") && strstr(rendered_text, "YOURBEST"));
+    assert(strstr(rendered_text, "WWWWWWWW+11(100000)") && strstr(rendered_text, "+250"));
+    assert(strstr(rendered_text, "1540") && strstr(rendered_text, "+1500INAWARDS"));
+    for (int i = 0; i < cell_count; ++i)
+        assert(cells[i][2] >= 10);
+    draw_awards(240, 240, 40, 40, "Quartermaster opens next",
+        DM_WINNER_LAYOUT "2 10 \"Olive\" \"Scout\" 0 1\n");
+    check_letters();
+    assert(strstr(rendered_text, "MATCHAWARDS") && strstr(rendered_text, "SHOPOPENSNEXT"));
+    draw_awards(240, 240, -1, 0, "Next round starting soon", "");
+    check_letters();
+    assert(!strstr(rendered_text, "NEXTROUND"));
+    draw_awards(120, 120, 40, 1540, "Quartermaster opens next", "");
+    check_letters();
+    assert(strstr(rendered_text, "Sprues") && strstr(rendered_text, "+250"));
+    assert(strstr(rendered_text, "(100000)") && strstr(rendered_text, "1540 +1500"));
+    for (int i = 0; i < cell_count; ++i)
+        assert(cells[i][2] >= 8);
     draw_awards(1920, 1080, 40, 40, "Quartermaster opens next", table);
     assert(strstr(rendered_text, "SHOP OPENS NEXT") && !strstr(rendered_text, "IN AWARDS"));
     assert(strstr(rendered_text, "1KILL,1DEATH"));
@@ -1067,6 +1150,56 @@ static void test_match_awards(void)
     assert(!fills && !text_length && !cell_count);
     check_bounds = false;
     puts("Match awards: final scores beside them, no gain, late awards, and screens too small passed");
+}
+
+static void test_small_text(void)
+{
+    setup(240, 240);
+    strings_too = true;
+    player_state_t *ps = &cl.frame.playerstate;
+    short *s = ps->stats;
+    s[STAT_LAYOUTS] = LAYOUT_DEATHMATCH | LAYOUT_TEAM_DEATHMATCH | LAYOUT_HELICOPTER_PILOT;
+    s[STAT_MATCH_MODE] = MATCH_CTF;
+    s[STAT_OBJECTIVE] = (PP_TEAM_GREEN << 4) | CTF_CARRYING | FLAG_TAKEN;
+    s[STAT_OBJECTIVE_A] = -400;
+    s[STAT_OBJECTIVE_A+2] = -180;
+    s[STAT_TEAM_GREEN_SCORE] = 200;
+    s[STAT_TEAM_RED_SCORE] = 113;
+    s[STAT_DM_PERKS] = 31;
+    s[STAT_DM_ULTIMATE] = ULT_MEDIC;
+    s[STAT_DM_CHARGE] = 50;
+    s[STAT_VEHICLE_SECONDS] = 30;
+    s[STAT_AMMO] = -1;
+    SCR_DrawStats();
+    check_letters();
+    assert(strstr(rendered_text, "RECOVER OURS") && strstr(rendered_text, "BEHIND DOWN"));
+    assert(strstr(rendered_text, "REMAININGFUEL") && strstr(rendered_text, "ULT"));
+    for (int i = 0; i < cell_count; ++i)
+        if (cells[i][1] < 120) assert(cells[i][2] >= 8);
+    setup(240, 240);
+    s[STAT_MATCH_MODE] = MATCH_CTF;
+    s[STAT_OBJECTIVE] = (PP_TEAM_GREEN << 4) | CTF_CARRYING | FLAG_TAKEN;
+    s[STAT_OBJECTIVE_A] = -400;
+    assert(SCR_DrawObjective(ps, 120, 120, 120, .5f));
+    check_letters();
+    assert(strstr(rendered_text, "RECOVER OURS") && strstr(rendered_text, "BEHIND"));
+    for (int i = 0; i < cell_count; ++i)
+        assert(cells[i][0] >= 120 && cells[i][1] >= 120 && cells[i][2] >= 8);
+    setup(240, 240);
+    SCR_RangeHUD("\"23.4s   2/ 6 HIT   3 FIRED\" \"Bank around cover  /  USE exits\"", 0, 0, 240, 240);
+    check_letters();
+    for (int i = 0; i < cell_count; ++i)
+        assert(cells[i][1] >= 55 && cells[i][2] >= 8);
+    setup(240, 240);
+    SCR_ExecuteLayoutString("xv 32 yv 8 picn help xv 202 yv 12 string2 \"medium\" "
+        "xv 0 yv 24 cstring2 \"Operation Garden Ghost\" xv 0 yv 54 cstring2 \"Stop the convoy\" "
+        "xv 0 yv 110 cstring2 \"Take the bridge\" xv 50 yv 164 string2 \"kills goals secrets\" "
+        "xv 50 yv 172 string2 \"3/ 20  1/3 0/2\" ");
+    check_letters();
+    assert(strstr(rendered_text, "Stop the convoy") && strstr(rendered_text, "3/20"));
+    for (int i = 0; i < cell_count; ++i) assert(cells[i][2] >= 8);
+    strings_too = false;
+    puts("Gamebird objectives, vehicle fuel, custom loadouts, range and mission text passed");
 }
 
 int main(void)
@@ -1157,7 +1290,7 @@ int main(void)
     assert(!strcmp(digits, "9994294967295") && digit_scale == 0.75f);
     assert(last_x == icon_x[3] && last_y == 31);
     SCR_DrawSpruesHUD(ps, 236, 31, 0.75f, true);
-    assert(digit_scale == 0.375f);
+    assert(digit_scale == 0.5f);
     SCR_DrawHUDStat(236, 4, 4, "AM", 50, true, 0.75f);
     assert(digit_scale == 0.75f && !strcmp(digits + digit_count - 2, "50"));
     assert(fills == 0 && fields == 0);
@@ -1233,10 +1366,12 @@ int main(void)
     test_campaign_shop();
     test_bag_navigation();
     test_climbing_claw();
+    test_small_text();
     test_match_awards();
     test_tank_hud();
     test_monstrosity();
     test_hill_marker();
+    test_handheld_scores();
     test_match_table();
     test_match_death();
     test_match_hud();

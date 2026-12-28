@@ -36,6 +36,7 @@
 #include "vr/vr_vehicle.h"
 #endif
 #include "header/performance.h"
+#include "header/handheld_scores.h"
 #include "cl_splitscreen.h"
 #include "input/header/aim_assist.h"
 #include "sound/header/vorbis.h"
@@ -253,6 +254,31 @@ SCR_CenterLine(const char *text, int columns, int *length)
 	return *next == '\n' ? next + 1 : next;
 }
 
+/* Use whole bitmap cells on small screens. Return the next free line. */
+static int
+SCR_PanelText(int x, int y, int w, int glyph, int rows, const char *text, qboolean accent)
+{
+	int columns = w / glyph;
+	if (columns < 1) return y;
+	while (rows-- > 0 && *text)
+	{
+		int len;
+		const char *next = SCR_CenterLine(text, columns, &len);
+		int left = x + (w - len * glyph) / 2;
+		for (int i = 0; i < len; i++)
+			Draw_CharScaled(left + i * glyph, y, (unsigned char)text[i] ^ (accent ? 128 : 0), glyph / 8.f);
+		text = next;
+		y += glyph + 2;
+	}
+	return y;
+}
+
+static qboolean
+SCR_SmallPanel(int width)
+{
+	return scr_gamebird_hud && scr_gamebird_hud->value && width >= 112 && width < 320;
+}
+
 /*
  * Called for important messages that should stay
  * in the center of the screen for a few moments
@@ -292,6 +318,8 @@ SCR_DrawCenterLines(const char *text, int left, int top, int width, int height,
 	{
 		const char *next = SCR_CenterLine(text, columns, &length);
 		int x = left + (width - (int)(length * cell)) / 2;
+		if (SCR_SmallPanel(width) && length)
+			Draw_Fill(left, y, width, (int)cell, PP_UI_SURFACE);
 		SCR_AddDirtyPoint(x, y);
 		for (int j = 0; j < length; j++)
 		{
@@ -320,7 +348,7 @@ SCR_DrawCenterStringInRect(const char *str, int left, int top, int width, int he
 		return;
 	}
 
-	float char_scale = fmaxf(0.5f, fminf(scale, width / 320.0f));
+	float char_scale = SCR_SmallPanel(width) ? 1 : fmaxf(0.5f, fminf(scale, width / 320.0f));
 	int columns = Q_clamp((int)((width - 16) / (8 * char_scale)), 1, 40);
 	SCR_DrawCenterLines(str, left, top, width, height, char_scale, columns, (int)(20 * char_scale));
 }
@@ -1100,6 +1128,20 @@ static void SCR_BaseHint(char *layout, const frame_t *frame, int left, int top, 
 static void
 SCR_RangeHUD(char *layout, int left, int top, int width, int height)
 {
+	if (SCR_SmallPanel(width))
+	{
+		/* The loadout owns the first rows. Do not cover the crosshair. */
+		int y = top + (height < 200 ? 2 : 56);
+		for (int i = 0; i < 2; ++i)
+		{
+			const char *line = COM_Parse(&layout);
+			int glyph = width >= 224 && strlen(line) <= 23 ? 10 : 8;
+			int rows = ((int)strlen(line) * glyph <= width - 8) ? 1 : 2;
+			Draw_Fill(left + 1, y, width - 2, (glyph + 2) * rows + 2, PP_UI_SURFACE);
+			y = SCR_PanelText(left + 4, y + 2, width - 8, glyph, rows, line, !i);
+		}
+		return;
+	}
 	int glyph = Q_max(1, Q_min(width / 38, height / 28));
 	int y = top + glyph;
 	for (int i = 0; i < 2; ++i)
@@ -1121,10 +1163,60 @@ SCR_RangeHUD(char *layout, int left, int top, int width, int height)
 /* The corner bar shows these numbers and icons of the status bar already. */
 static qboolean corner_bar_drawn;
 
+/* Read the stock help computer layout without scaling its 320-wide text.
+ * Other server layouts still use the normal layout interpreter. */
+static qboolean
+SCR_HandheldHelp(char *layout, int x, int y, int w, int h)
+{
+	char lines[6][256];
+	char *cursor = layout;
+	const char *prefix = "xv 32 yv 8 picn help ";
+	if (!SCR_SmallPanel(w) || strncmp(cursor, prefix, strlen(prefix))) return false;
+	cursor += strlen(prefix);
+	for (int i = 0; i < ARRLEN(lines); ++i)
+	{
+		if (strcmp(COM_Parse(&cursor), "xv")) return false;
+		COM_Parse(&cursor);
+		if (strcmp(COM_Parse(&cursor), "yv")) return false;
+		COM_Parse(&cursor);
+		if (strcmp(COM_Parse(&cursor), i >= 1 && i <= 3 ? "cstring2" : "string2")) return false;
+		Q_strlcpy(lines[i], COM_Parse(&cursor), sizeof(lines[i]));
+	}
+	Draw_Fill(x, y, w, h, PP_UI_SURFACE);
+	int top = SCR_PanelText(x, y + 4, w, 10, 1, lines[0], true);
+	top = SCR_PanelText(x + 4, top, w - 8, w >= 224 ? 12 : 8, 2, lines[1], false);
+	Draw_Fill(x + 4, top, w - 8, 1, PP_UI_BRASS);
+	int bottom = y + h - 30;
+	int glyph = (strlen(lines[2]) + strlen(lines[3]) <= 200 && w >= 224) ? 10 : 8;
+	for (int i = 2; i <= 3; ++i)
+	{
+		top += 5;
+		top = SCR_PanelText(x + 5, top, w - 10, glyph, (bottom - top) / (glyph + 2), lines[i], false);
+	}
+	int kills, monsters, goals, total, secrets, possible;
+	if (sscanf(lines[5], "%d/%d %d/%d %d/%d", &kills, &monsters, &goals, &total, &secrets, &possible) == 6)
+	{
+		const char *names[] = {"KILLS", "GOALS", "SECRETS"};
+		int counts[] = {kills, goals, secrets}, totals[] = {monsters, total, possible};
+		Draw_Fill(x, bottom, w, 30, PP_UI_ROW);
+		for (int i = 0; i < 3; i++)
+		{
+			int col = x + i * w / 3;
+			SCR_PanelText(col, bottom + 3, w / 3, 8, 1, names[i], true);
+			SCR_PanelText(col, bottom + 15, w / 3, w >= 224 ? 10 : 8, 1,
+				va("%d/%d", counts[i], totals[i]), false);
+		}
+	}
+	return true;
+}
+
 static void
 SCR_ExecuteViewportLayout(char *s, const frame_t *frame, int playernum,
 	int left, int top, int width, int height, float scale)
 {
+	handheld_score_t scores[DM_TABLE_ROWS];
+	int score_count = 0;
+	qboolean handheld = SCR_UseHandheldScores(width, height);
 	int x, y;
 
 	if ((cls.state != ca_active) || !cl.refresh_prepped)
@@ -1142,6 +1234,7 @@ SCR_ExecuteViewportLayout(char *s, const frame_t *frame, int playernum,
 		return;
 	}
 
+	if (SCR_HandheldHelp(s, left, top, width, height)) return;
 	if (!strncmp(s, "basehint ", 9))
 	{
 		SCR_BaseHint(s + 9, frame, left, top, width, height);
@@ -1293,6 +1386,18 @@ SCR_ExecuteViewportLayout(char *s, const frame_t *frame, int playernum,
 			token = COM_Parse(&s);
 			time = (int)strtol(token, (char **)NULL, 10);
 
+			/* The server sends two columns of 160-pixel player cards. Keep
+			 * its sorted order but use the full panel width on Gamebird. */
+			if (handheld)
+			{
+				if (score_count < ARRLEN(scores))
+				{
+					scores[score_count++] = (handheld_score_t){
+						ci->name, score, ping, time, value == playernum ? 0 : -1};
+				}
+				continue;
+			}
+
 			unsigned title = ci->style & BAG_TITLES;
 			if (title)
 			{
@@ -1386,6 +1491,10 @@ SCR_ExecuteViewportLayout(char *s, const frame_t *frame, int playernum,
 
 			/* draw a pic from a name */
 			token = COM_Parse(&s);
+			if (handheld && (!strcmp(token, "tag1") || !strcmp(token, "tag2")))
+			{
+				continue; /* The table marks the local row itself. */
+			}
 			Draw_GetPicSize(&w, &h, token);
 			if (w > 0 && h > 0)
 			{
@@ -1595,6 +1704,10 @@ SCR_ExecuteViewportLayout(char *s, const frame_t *frame, int playernum,
 		}
 
 		Com_DPrintf("%s: Unknown token: %s\n", __func__, token);
+	}
+	if (score_count)
+	{
+		SCR_DrawHandheldScores(scores, score_count, left, top, width, height);
 	}
 }
 
@@ -1813,9 +1926,21 @@ SCR_DrawLoadoutHUD(const player_state_t *ps, int slot, int x, int y, float scale
 		return;
 	}
 	int side = Q_max(10, (int)(24 * scale));
+	qboolean split_panel = slot >= 0 && SCR_SmallPanel(viddef.width);
+	if (split_panel) side = Q_max(side, 11);
+	/* Fit custom matches with more than seven perks on the icon row. */
+	int equipped = 0;
+	for (unsigned bits = (unsigned short)perks; bits; bits &= bits - 1) equipped++;
+	if (slot < 0 && SCR_SmallPanel(viddef.width) && equipped > 7)
+		side = Q_min(side, Q_max(10, (viddef.width - x - 66) / equipped - 1));
 	int gap = Q_max(1, side / 8);
 	int left = x;
 	int drawn = 0;
+	qboolean handheld = slot < 0 && scr_gamebird_hud && scr_gamebird_hud->value;
+	/* Leave the right corner free for the throwable and sprue counts. */
+	int columns = handheld ? Q_max(1, (viddef.width - left - 4 - (int)(84 * scale)) / (side + gap)) : INT_MAX;
+	if (split_panel) columns = 8;
+	if (handheld && equipped > 7) columns = equipped;
 
 	for (int id = 1; ranks && id < CP_COUNT; id++, ranks >>= 2)
 	{
@@ -1832,6 +1957,11 @@ SCR_DrawLoadoutHUD(const player_state_t *ps, int slot, int x, int y, float scale
 	{
 		if (perks & (1 << i))
 		{
+			if (drawn && drawn % columns == 0)
+			{
+				x = left;
+				y += side + gap;
+			}
 			Draw_StretchPic(x, y, side, side, zombie ? mutation_art[i].icon : perk_art[i].icon);
 			x += side + gap;
 			drawn++;
@@ -1844,12 +1974,26 @@ SCR_DrawLoadoutHUD(const player_state_t *ps, int slot, int x, int y, float scale
 		SCR_AddDirtyPoint(x, y + side);
 		x = left;
 		y += side + gap;
+		if (handheld && SCR_SmallPanel(viddef.width))
+		{
+			/* The timer and wallet occupy the ends of the second row. */
+			x = 56;
+			y = 28;
+			side = 18;
+			gap = 2;
+		}
 	}
 	if (zombie && ps->stats[STAT_OBJECTIVE] == ROUND_LIVE &&
 		!ps->stats[STAT_SPECTATOR] && !ps->stats[STAT_CHASE] && ps->stats[STAT_HEALTH] > 0 &&
 		ps->pmove.pm_type == PM_NORMAL && !(ps->stats[STAT_LAYOUTS] & (3 | LAYOUT_QUARTERMASTER)))
 	{
-		int next = SCR_DrawZombieMovement(ps, left, y + side + gap, side);
+		int next = y + side + gap;
+		if (handheld)
+		{
+			/* Use the space below the objective strip for ability timers. */
+			next = Q_max(next, SCR_SmallPanel(viddef.width) ? 88 : 4 + (int)(72 * scale) + 14);
+		}
+		next = SCR_DrawZombieMovement(ps, left, next, side);
 		if (CL_HasGrapple(ps) && !(perks & (1 << MUT_TENTACLES)))
 			SCR_DrawClimbingClaw(ps, slot, left, next, side);
 	}
@@ -1864,14 +2008,11 @@ SCR_DrawLoadoutHUD(const player_state_t *ps, int slot, int x, int y, float scale
 		int bar = Q_max(2, side / 4);
 		/* Keep the native 8px font intact on a 240px Game Bird screen. */
 		int glyph = Q_max(8, side / 3);
-		int filled = percent * length / 100;
 		qboolean flash = charge == 100 && (cls.realtime / 350) % 2;
 		char label[32];
 
 		Draw_StretchPic(x, y, side, side, zombie ? zombie_ultimate_art[ultimate].icon : ultimate_art[ultimate].icon);
 		x += side + gap;
-		Draw_Fill(x, y, length + 2 * gap, side, PP_UI_SURFACE);
-		x += gap;
 		if (charge < 0)
 		{
 			Com_sprintf(label, sizeof(label), side < 22 ? "ON  %ds" : "ACTIVE  %ds", -charge);
@@ -1893,6 +2034,19 @@ SCR_DrawLoadoutHUD(const player_state_t *ps, int slot, int x, int y, float scale
 		{
 			Com_sprintf(label, sizeof(label), "ULT  %d%%", charge);
 		}
+		if (split_panel && side <= 12)
+		{
+			if (charge < 0) Com_sprintf(label, sizeof(label), "%ds", -charge);
+			else if (charge < 100) Com_sprintf(label, sizeof(label), "%d%%", charge);
+			else
+			{
+				if (strlen(label) > 8) Q_strlcpy(label, "READY", sizeof(label));
+				length = Q_max(length, 8 * (int)strlen(label));
+			}
+		}
+		int filled = percent * length / 100;
+		Draw_Fill(x, y, length + 2 * gap, side, PP_UI_SURFACE);
+		x += gap;
 		int chars = Q_max(1, (int)strlen(label));
 		glyph = Q_min(glyph, Q_min(length / chars, side - bar - gap));
 		DrawStringScaled(x + (length - chars * glyph) / 2, y + (side - bar - glyph - gap) / 2,
@@ -1939,7 +2093,7 @@ SCR_DrawSpruesHUD(const player_state_t *ps, int right, int y, float scale, qbool
 	balance = ((uint32_t)(uint16_t)ps->stats[STAT_SPRUES_HIGH] << 16) |
 		(uint16_t)ps->stats[STAT_SPRUES_LOW];
 	SCR_DrawHUDCount(right, y, icon, NULL, va("%u", (unsigned)balance),
-		true, scale, compact ? scale * 0.5f : scale);
+		true, scale, compact ? Q_min(scale, Q_max(0.5f, scale * 0.5f)) : scale);
 }
 
 /* One line on a dark strip at the top of a view. */
@@ -1947,6 +2101,34 @@ static void
 SCR_DrawStrip(const char *label, int x, int y, int width, float scale)
 {
 	int len = strlen(label);
+	if (SCR_SmallPanel(width))
+	{
+		int glyph = width < 224 ? 8 : 10;
+		const char *newline = strchr(label, '\n');
+		if (newline) glyph = Q_clamp((width - 6) / Q_max(1, (int)(newline - label)), 8, glyph);
+		while (glyph > 8)
+		{
+			int n;
+			const char *second = SCR_CenterLine(label, (width - 6) / glyph, &n);
+			if ((int)strlen(second) * glyph <= width - 6) break;
+			glyph--;
+		}
+		int columns = (width - 6) / glyph;
+		int rows = 0;
+		for (const char *line = label; *line && rows < 3; rows++)
+		{
+			int n;
+			line = SCR_CenterLine(line, columns, &n);
+		}
+		if (!rows) return;
+		int w = Q_min(width, len * glyph + 6);
+		x += (width - w) / 2;
+		int h = rows * (glyph + 2) + 2;
+		Draw_Fill(x, y, w, h, PP_UI_SURFACE);
+		Draw_Fill(x, y + h - 1, w, 1, PP_UI_BRASS);
+		SCR_PanelText(x + 3, y + 2, w - 6, glyph, rows, label, false);
+		return;
+	}
 	int glyph = Q_min((width - 8) / (len + 1), Q_max(6, (int)(8 * scale)));
 	if (glyph < 4) return;
 	int w = (len + 1) * glyph;
@@ -1964,6 +2146,7 @@ SCR_DrawObjective(const player_state_t *ps, int x, int y, int width, float scale
 {
 	const short *stats = ps->stats;
 	int mode = stats[STAT_MATCH_MODE], state = stats[STAT_OBJECTIVE];
+	qboolean tiny = SCR_SmallPanel(width) && width < 224;
 	int seconds = stats[STAT_OBJECTIVE_TIME], target = -1;
 	char label[80];
 	if (!mode || scale <= 0 || (stats[STAT_LAYOUTS] &
@@ -1976,8 +2159,12 @@ SCR_DrawObjective(const player_state_t *ps, int x, int y, int width, float scale
 		int item = stats[STAT_OBJECTIVE_B];
 		const char *place = item > 0 && item < MAX_ITEMS ? cl.configstrings[CS_ITEMS + item] : "HILL";
 		qboolean inside = stats[STAT_OBJECTIVE_B+1];
+		if (SCR_SmallPanel(width) && !strcmp(place, "Double Barrel Shotgun"))
+			place = "Double Barrel";
 		Com_sprintf(label, sizeof(label), "%.16s  %s  %s", inside ? "ON HILL" : place,
 			status, seconds ? va("%ds", seconds) : "FIXED");
+		if (tiny)
+			Com_sprintf(label, sizeof(label), "%s %s", inside ? "IN" : "HILL", (state & 3) == HILL_CONTESTED ? "CONTEST" : status);
 		if (!inside)
 			target = STAT_OBJECTIVE_A;
 	}
@@ -1991,6 +2178,10 @@ SCR_DrawObjective(const player_state_t *ps, int x, int y, int width, float scale
 				"CARRYING / GO HOME" : "CARRYING / RECOVER OURS", sizeof(label));
 		else
 			Com_sprintf(label, sizeof(label), "G %s  R %s", names[state & 3], names[(state >> 2) & 3]);
+		if (tiny && !(state & CTF_CARRYING))
+			Com_sprintf(label, sizeof(label), "G%s R%s", names[state & 3], names[(state >> 2) & 3]);
+		if (tiny && (state & CTF_CARRYING))
+			Q_strlcpy(label, own == FLAG_HOME || (state & CTF_HOME_TARGET) ? "GO HOME" : "RECOVER OURS", sizeof(label));
 		int point = (state & CTF_CARRYING) || own != FLAG_HOME ? ours : !ours;
 		if (state & CTF_HOME_TARGET) point = !ours;
 		target = STAT_OBJECTIVE_A + 3 * point;
@@ -2017,6 +2208,11 @@ SCR_DrawObjective(const player_state_t *ps, int x, int y, int width, float scale
 	else
 		Com_sprintf(label, sizeof(label), "%s  %d ALIVE  %d:%02d",
 			stats[STAT_HEALTH] <= 0 ? "OUT" : "SURVIVAL", stats[STAT_OBJECTIVE_A], seconds/60, seconds%60);
+	if (tiny && state == ROUND_LIVE && mode == MATCH_SURVIVAL)
+		Com_sprintf(label, sizeof(label), "%s %d %d:%02d",
+			stats[STAT_HEALTH] <= 0 ? "OUT" : "ALIVE", stats[STAT_OBJECTIVE_A], seconds / 60, seconds % 60);
+	if (tiny && mode == MATCH_ZOMBIES && state == ROUND_LIVE && target >= 0)
+		Q_strlcpy(label, "LAST SURVIVOR", sizeof(label));
 	if (target >= 0)
 	{
 		vec3_t delta;
@@ -2027,7 +2223,11 @@ SCR_DrawObjective(const player_state_t *ps, int x, int y, int width, float scale
 		const char *direction = mode == MATCH_CTF && fabsf(delta[2]) <= 64 &&
 			hypotf(delta[0], delta[1]) <= radius ? "HERE" :
 			yaw < 25 || yaw > 335 ? "AHEAD" : yaw < 145 ? "LEFT" : yaw > 215 ? "RIGHT" : "BEHIND";
-		Q_strlcat(label, va("  %s%s", direction, delta[2] > 80 ? " UP" : delta[2] < -80 ? " DOWN" : ""), sizeof(label));
+		const char *vertical = delta[2] > 80 ? " UP" : delta[2] < -80 ? " DOWN" : "";
+		qboolean separate = tiny || (SCR_SmallPanel(width) &&
+			(int)(strlen(label) + strlen(direction) + strlen(vertical) + 2) * 10 > width - 6 &&
+			(int)strlen(label) * 8 <= width - 6);
+		Q_strlcat(label, va("%s%s%s", separate ? "\n" : "  ", direction, vertical), sizeof(label));
 	}
 	SCR_DrawStrip(label, x, y, width, scale);
 	return true;
@@ -2485,6 +2685,14 @@ SCR_QMTab(const quartermaster_canvas_t *canvas, int x, int width, const char *na
 	{
 		SCR_QMFill(canvas, x, 98, width, 1, PP_UI_BRASS);
 	}
+	if (canvas->pixel_text)
+	{
+		int left = canvas->x + (int)(x * canvas->scale);
+		int pixels = (int)(width * canvas->scale);
+		if ((int)strlen(name) * 8 > pixels && !strcmp(name, "ULTS")) name = "ULT";
+		SCR_PanelText(left, canvas->y + (int)(87 * canvas->y_scale), pixels, 8, 1, name, active);
+		return;
+	}
 	if (width <= 64)
 	{
 		/* Compact tabs for the campaign and the larger match shops. */
@@ -2878,7 +3086,44 @@ SCR_QMUnlocks(const quartermaster_canvas_t *canvas, const quartermaster_panel_t 
 	{
 		description = "Mod + B fires or releases the hook.";
 	}
-	SCR_QMText(canvas, 18, 188, description, 37, 0.9625f, false);
+	if (canvas->pixel_text)
+		SCR_PanelText(canvas->x + 12, canvas->y + (int)(184 * canvas->y_scale),
+			(int)(320 * canvas->scale) - 24, 8, 2, description, false);
+	else SCR_QMText(canvas, 18, 188, description, 37, 0.9625f, false);
+}
+
+/* A split viewport shows the focused entry as a card. Moving the existing
+ * server cursor changes the card, including the price and confirmation text. */
+static void
+SCR_ShopCard(const quartermaster_panel_t *p, int x, int y, int w, int h, qboolean pad)
+{
+	static const char *const titles[QM_PAGE_COUNT] = {
+		"Upgrades", "Resupply", "Weapons", "Perks", "Ultimates", "Mutations",
+		"Zombie ults", "Bags", "Zombie gear", "Perks", "Ultimates"
+	};
+	Draw_Fill(x, y, w, h, PP_UI_SURFACE);
+	Draw_Fill(x, y, w, 12, PP_UI_FOCUS);
+	SCR_PanelText(x + 2, y + 2, w - 4, 8, 1, titles[p->page], true);
+	SCR_PanelText(x + 2, y + 14, w - 4, 8, 1, p->balance, false);
+	const char *item = p->focus >= 0 ? p->rows[p->focus].text : p->ready.text;
+	if (p->page == QM_PAGE_BAGS) item = pad ? "[A] Visit counter" : "[Enter] Visit counter";
+	int top = y + 26;
+	for (int i = 0; i < 4 && top < y + h - 20; i++)
+	{
+		const char *text = i == 0 ? item : i == 1 ? p->feedback : p->preview[i - 2];
+		/* The server pads name, tier and price to fixed columns. */
+		char line[64];
+		int n = 0;
+		for (; *text && n < (int)sizeof(line) - 1; ++text)
+		{
+			if ((!n && *text == '>') || (*text == ' ' && (!n || line[n - 1] == ' '))) continue;
+			line[n++] = *text;
+		}
+		line[n] = 0;
+		top = SCR_PanelText(x + 3, top, w - 6, 8, (y + h - 12 - top) / 10, line, i == 0 || i == 1);
+	}
+	Draw_Fill(x + 1, y + h - 13, w - 2, 1, PP_UI_BRASS);
+	SCR_PanelText(x, y + h - 10, w, 8, 1, pad ? "LB/RB Tabs A" : "A/D Tabs Enter", false);
 }
 
 static void
@@ -2886,6 +3131,11 @@ SCR_DrawQuartermasterPanel(const quartermaster_panel_t *panel, const cl_qm_purch
 	int left, int top, int width, int height, qboolean wide, qboolean gamepad,
 	const char *tiers, const char *weapon)
 {
+	if (SCR_SmallPanel(width) && (height < 220 || width < 224))
+	{
+		SCR_ShopCard(panel, left, top, width, height, gamepad);
+		return;
+	}
 	qboolean zombie_gear = panel->page == QM_PAGE_ZOMBIE_UPGRADES;
 	int upgrade = (panel->page == QM_PAGE_UPGRADES || zombie_gear) ? panel->focus : -1;
 	qboolean campaign_kit = panel->page == QM_PAGE_CAMPAIGN_PERKS || panel->page == QM_PAGE_CAMPAIGN_ULTIMATES;
@@ -2984,15 +3234,28 @@ SCR_DrawQuartermasterPanel(const quartermaster_panel_t *panel, const cl_qm_purch
 		const int tabs = panel->dm_tabs ? panel->dm_tabs : 7;
 		for (int i = 0; i < QM_DM_TABS; ++i)
 			if (tabs & (1 << i)) ++tab_count;
-		int x = 12, stride = 300 / tab_count;
+		int first = 0, visible = tab_count;
+		if (canvas.pixel_text && tab_count > 4)
+		{
+			int focus = 0;
+			for (int i = 0; i < QM_DM_TABS && QM_DMPage(i) != panel->page; i++)
+				if (tabs & (1 << i)) ++focus;
+			visible = 3;
+			first = Q_clamp(focus - 1, 0, tab_count - visible);
+		}
+		int x = 12, stride = 300 / visible, index = 0;
 		static const char *const labels[] = {"PERKS", "ULTIMATES", "UPGRADES", "MUTATIONS", "ZOMBIE ULTIMATES", "BAGS", "Z-GEAR"};
 		static const char *const compact[] = {"PERKS", "ULTS", "GEAR", "MUTATE", "Z-ULTS", "BAGS", "Z-GEAR"};
 		for (int i = 0; i < QM_DM_TABS; ++i)
 		{
 			if (tabs & (1 << i))
 			{
+				int position = index++;
+				if (position < first || position >= first + visible) continue;
 				const char *label = tab_count > 3 || (tab_count == 3 && QM_DMPage(i) == QM_PAGE_ZOMBIE_ULTIMATES) ?
 					compact[i] : labels[i];
+				if (canvas.pixel_text && (int)strlen(label) * 8 > (stride - 4) * canvas.scale)
+					label = compact[i];
 				SCR_QMTab(&canvas, x, stride - 4, label, panel->page == QM_DMPage(i));
 				x += stride;
 			}
@@ -3000,10 +3263,10 @@ SCR_DrawQuartermasterPanel(const quartermaster_panel_t *panel, const cl_qm_purch
 	}
 	else if (panel->campaign_tabs)
 	{
-		SCR_QMTab(&canvas, 12, 64, "UPGRADES", panel->page == QM_PAGE_UPGRADES);
-		SCR_QMTab(&canvas, 80, 64, "RESUPPLY", panel->page == QM_PAGE_RESUPPLY);
-		SCR_QMTab(&canvas, 148, 58, "WEAPONS", panel->page == QM_PAGE_WEAPONS);
-		SCR_QMTab(&canvas, 210, 49, "PERKS", panel->page == QM_PAGE_CAMPAIGN_PERKS);
+		SCR_QMTab(&canvas, 12, 64, canvas.pixel_text ? "GEAR" : "UPGRADES", panel->page == QM_PAGE_UPGRADES);
+		SCR_QMTab(&canvas, 80, 64, canvas.pixel_text ? "STOCK" : "RESUPPLY", panel->page == QM_PAGE_RESUPPLY);
+		SCR_QMTab(&canvas, 148, 58, canvas.pixel_text ? "GUNS" : "WEAPONS", panel->page == QM_PAGE_WEAPONS);
+		SCR_QMTab(&canvas, 210, 49, canvas.pixel_text ? "KIT" : "PERKS", panel->page == QM_PAGE_CAMPAIGN_PERKS);
 		SCR_QMTab(&canvas, 263, 45, "ULTS", panel->page == QM_PAGE_CAMPAIGN_ULTIMATES);
 	}
 	else if (panel->has_weapons)
@@ -3224,15 +3487,16 @@ SCR_QMBagFooter(const quartermaster_canvas_t *c, const char *controls, const cha
 
 /* The full server inventory shares the same cursor and actions as the shop.
  * Unknown items keep their art and name hidden until unlocked. */
+static const char *const group_names[BAG_GROUPS] = {
+	"Soldier", "Weapon", "Tank", "Zombie", "Heli", "Jeep", "Chute", "Mounted",
+	"Perks", "Ultimates", "Mutations", "Z-Ults",
+	"Body", "Vest", "Ammo", "Training", "Luck"
+};
+
 static void
 SCR_QMUnlockWall(const quartermaster_canvas_t *c, int row, const int *owned, const int *equipped,
 	const char *other, const char *receipt, qboolean gamepad, int seconds)
 {
-	static const char *const labels[BAG_GROUPS] = {
-		"Soldier", "Weapon", "Tank", "Zombie", "Heli", "Jeep", "Chute", "Mounted",
-		"Perks", "Ultimates", "Mutations", "Z-Ults",
-		"Body", "Vest", "Ammo", "Training", "Luck"
-	};
 	if (strlen(other) != BAG_OTHER || strspn(other, "0123") != BAG_OTHER) return;
 	int collected = 0, possible = 0, cursor = BAG_WALL;
 	char picture[MAX_QPATH] = "", caption[48] = "";
@@ -3243,7 +3507,7 @@ SCR_QMUnlockWall(const quartermaster_canvas_t *c, int row, const int *owned, con
 		int n = Bag_GroupSize(group), available = 0, found = 0;
 		qboolean focus = row >= cursor && row < cursor + n;
 		if (focus) SCR_QMFill(c, 6, y, 99, 12, PP_UI_FOCUS);
-		SCR_QMText(c, 9, y+3, labels[group], 10, .80f, focus);
+		SCR_QMText(c, 9, y+3, group_names[group], 10, .80f, focus);
 		for (int j = 0; j < n; ++j, ++cursor)
 		{
 			int x = group < BAG_SLOTS ? 109 + j*14 + (j >= BAG_COUNT ? 6 : 0) : 114 + j*19;
@@ -3266,10 +3530,10 @@ SCR_QMUnlockWall(const quartermaster_canvas_t *c, int row, const int *owned, con
 				Q_strlcpy(picture, state >= '2' && QM_UnlockRows(page) ?
 					SCR_QMUnlockArt(page, j)->portrait : art, sizeof(picture));
 				if (state < '2')
-					Com_sprintf(caption, sizeof(caption), "%s  %02d   %s", labels[group], j+1,
+					Com_sprintf(caption, sizeof(caption), "%s  %02d   %s", group_names[group], j+1,
 						state == '0' ? "Disabled" : "???");
 				else if (page == QM_PAGE_BAGS)
-					Com_sprintf(caption, sizeof(caption), "%s  %s", labels[group], bag_names[j+1]);
+					Com_sprintf(caption, sizeof(caption), "%s  %s", group_names[group], bag_names[j+1]);
 				else if (page == QM_PAGE_UPGRADES)
 					Com_sprintf(caption, sizeof(caption), "%s  Tier %d", pp_upgrades[group-BAG_GEAR].name, j+1);
 				else Q_strlcpy(caption, PP_OfferCatalog(page)[Bag_OfferId(page, j)].name, sizeof(caption));
@@ -3378,15 +3642,16 @@ SCR_QMCollection(const quartermaster_canvas_t *c, int row, const int *owned, con
 
 /* Weapon colors are unlocked once. The two end columns follow the global
  * setting or keep the original material regardless of that setting. */
+static const char *const gun_names[BAG_GUNS] = {
+	"M9 Pistol", "M16", "SMG", "Shotgun", "Super Shotgun", "Thunderhead", "M60", "Sniper",
+	"Grenade Launcher", "Rocket Launcher", "Flamethrower", "Mortar", "Knife", "Hand Grenade",
+	"Proximity Mine", "Grapple"
+};
+
 static void
 SCR_QMArmory(const quartermaster_canvas_t *c, int row, int owned, int shared, int series,
 	const byte *guns, const char *receipt, qboolean gamepad, int seconds)
 {
-	static const char *const names[BAG_GUNS] = {
-		"M9 Pistol", "M16", "SMG", "Shotgun", "Super Shotgun", "Thunderhead", "M60", "Sniper",
-		"Grenade Launcher", "Rocket Launcher", "Flamethrower", "Mortar", "Knife", "Hand Grenade",
-		"Proximity Mine", "Grapple"
-	};
 	int gun = (row - BAG_ARMORY) / BAG_GUN_COLS, col = (row - BAG_ARMORY) % BAG_GUN_COLS;
 	int choice = Bag_ColumnPaint(series, col);
 	int paint = Bag_GunPaint(shared, choice);
@@ -3405,7 +3670,7 @@ SCR_QMArmory(const quartermaster_canvas_t *c, int row, int owned, int shared, in
 		SCR_QMFill(c, 7, y, 305, 26, i == gun ? PP_UI_FOCUS : PP_UI_ROW);
 		if (i == gun) SCR_QMFill(c, 7, y, 2, 26, PP_UI_BRASS);
 		qboolean other = guns[i] && guns[i] != BAG_ORIGINAL && (guns[i] > BAG_COUNT) != series;
-		SCR_QMText(c, 12, y + (other ? 5 : 10), names[i], 16, strlen(names[i]) > 13 ? .66f : .81f, i == gun);
+		SCR_QMText(c, 12, y + (other ? 5 : 10), gun_names[i], 16, strlen(gun_names[i]) > 13 ? .66f : .81f, i == gun);
 		if (other)
 			SCR_QMText(c, 12, y+16, va("S%d %s", series ? 1 : 2, bag_names[guns[i]]), 15, .67f, true);
 		for (int j = 0; j < BAG_GUN_COLS; ++j)
@@ -3427,7 +3692,7 @@ SCR_QMArmory(const quartermaster_canvas_t *c, int row, int owned, int shared, in
 	SCR_QMFill(c, 7, 181, 305, 1, PP_UI_EDGE);
 	if (locked) SCR_QMPicture(c, 21, 196, 82, 82, "bags/locked.png");
 	else SCR_QMPicture(c, 8, 182, 110, 110, va("bags/armory/%d_%d.png", gun, paint));
-	SCR_QMText(c, 121, 192, names[gun], 16, 1.03f, true);
+	SCR_QMText(c, 121, 192, gun_names[gun], 16, 1.03f, true);
 	SCR_QMText(c, 121, 210, locked ? "????????" : bag_names[paint], 14, 1.46f, false);
 	SCR_QMText(c, 121, 232, *receipt ? receipt : locked ? "Unlock the weapon skin" :
 		choice == guns[gun] ? "Equipped" : "Preview", 24, .91f, true);
@@ -3442,17 +3707,19 @@ SCR_QMArmory(const quartermaster_canvas_t *c, int row, int owned, int shared, in
 		gamepad ? "RS Series  LS Style" : "R Series  V Style", gamepad, seconds);
 }
 
+static const char *const style_names[BAG_STYLES] = {
+	"Officer Star", "Shades", "Field Pack", "Tracers", "Kill Burst", "Exhaust", "Collector", "Marshal"
+};
+
+static const char *const style_details[BAG_STYLES] = {
+	"Gold helmet band", "Mirrored sunglasses", "Canvas backpack", "Match your weapon",
+	"Match your soldier", "Match your vehicle", "Title + Holographic", "Title + Prestige"
+};
+
 static void
 SCR_QMStyle(const quartermaster_canvas_t *c, int row, const int *owned, unsigned available,
 	unsigned style, const char *other, const char *receipt, qboolean gamepad, int seconds)
 {
-	static const char *const names[BAG_STYLES] = {
-		"Officer Star", "Shades", "Field Pack", "Tracers", "Kill Burst", "Exhaust", "Collector", "Marshal"
-	};
-	static const char *const details[BAG_STYLES] = {
-		"Gold helmet band", "Mirrored sunglasses", "Canvas backpack", "Match your weapon",
-		"Match your soldier", "Match your vehicle", "Title + Holographic", "Title + Prestige"
-	};
 	if (strlen(other) != BAG_OTHER || strspn(other, "0123") != BAG_OTHER) return;
 	int classic = Bag_SkinCount(owned, BAG_MASK), wall = classic, possible = BAG_TOTAL;
 	int skins = Bag_SkinCount(owned, BAG_ALL_DROPS);
@@ -3472,7 +3739,7 @@ SCR_QMStyle(const quartermaster_canvas_t *c, int row, const int *owned, unsigned
 		if (focus) SCR_QMFill(c, x-2, y-2, 153, 35, PP_UI_BRASS);
 		SCR_QMFill(c, x, y, 149, 31, focus ? PP_UI_FOCUS : PP_UI_ROW);
 		SCR_QMPicture(c, x+2, y+1, 29, 29, unlocked ? va("bags/style%d.png", i) : "bags/locked.png");
-		SCR_QMText(c, x+36, y+5, names[i], 13, .94f, focus);
+		SCR_QMText(c, x+36, y+5, style_names[i], 13, .94f, focus);
 		const char *goal = i == 7 ? va("Wall %d/%d", wall, possible) :
 			i == 6 ? va("S01 %d/%d", classic, BAG_TOTAL) : va("%d/%d skins", skins, (i+1)*4);
 		SCR_QMText(c, x+36, y+18, active ? "Equipped" : unlocked ? "Unlocked" : goal, 13, .83f, active);
@@ -3484,8 +3751,8 @@ SCR_QMStyle(const quartermaster_canvas_t *c, int row, const int *owned, unsigned
 	SCR_QMFill(c, 7, 187, 305, 1, PP_UI_EDGE);
 	SCR_QMPicture(c, 13, 194, 92, 92, locked ? "bags/locked.png" : va("bags/style%d.png", selected));
 	SCR_QMText(c, 115, 196, selected < 3 ? "SOLDIER" : selected < 6 ? "EFFECT" : "SCOREBOARD", 12, .92f, true);
-	SCR_QMText(c, 115, 212, names[selected], 13, 1.45f, false);
-	SCR_QMText(c, 115, 233, details[selected], 23, .94f, true);
+	SCR_QMText(c, 115, 212, style_names[selected], 13, 1.45f, false);
+	SCR_QMText(c, 115, 233, style_details[selected], 23, .94f, true);
 	const char *hint = selected == 7 ? va("Original wall  %d/%d", wall, possible) :
 		selected == 6 ? va("Series 01  %d/%d", classic, BAG_TOTAL) : va("Collect %d skins", (selected+1)*4);
 	SCR_QMText(c, 115, 247, *receipt ? receipt : !locked && selected >= 6 ?
@@ -3499,6 +3766,66 @@ SCR_QMStyle(const quartermaster_canvas_t *c, int row, const int *owned, unsigned
 }
 
 /* The server owns each slot, the wallet and bonus state. */
+static void
+SCR_BagCard(int x, int y, int w, int h, int row, int series, int balance, int pellets,
+	const int *owned, const int *equipped, const byte *guns, unsigned available, unsigned style,
+	const char *other, const char *receipt, qboolean pad, int seconds)
+{
+	char title[40], detail[64] = "", action[32];
+	Com_sprintf(title, sizeof(title), "Bags S%d", series + 1);
+	Com_sprintf(detail, sizeof(detail), "%d Sprues", balance);
+	Q_strlcpy(action, balance < BAG_PRICE ? "Need 25 sprues" : "Open for 25", sizeof(action));
+	if (row == BAG_DONE)
+		Q_strlcpy(action, seconds == -2 ? "Close" : seconds == -1 ? "Respawn" : "Ready", sizeof(action));
+	else if (row >= BAG_STYLE)
+	{
+		int i = row - BAG_STYLE;
+		Q_strlcpy(title, style_names[i], sizeof(title));
+		Q_strlcpy(detail, style_details[i], sizeof(detail));
+		Q_strlcpy(action, !(available & (1u << i)) ? "Locked" : style & (1u << i) ? "Remove" : "Equip", sizeof(action));
+	}
+	else if (row >= BAG_ARMORY)
+	{
+		int gun = (row - BAG_ARMORY) / BAG_GUN_COLS;
+		int paint = Bag_ColumnPaint(series, (row - BAG_ARMORY) % BAG_GUN_COLS);
+		Q_strlcpy(title, gun_names[gun], sizeof(title));
+		Q_strlcpy(detail, !paint ? "Default" : paint == BAG_ORIGINAL ? "Original" : bag_names[paint], sizeof(detail));
+		Q_strlcpy(action, !Bag_CanEquip(owned[BAG_WEAPON], paint) ? "Locked" :
+			guns[gun] == paint ? "Use default" : "Equip", sizeof(action));
+	}
+	else if (row >= BAG_WALL)
+	{
+		int col, group = Bag_Group(row, &col);
+		Q_strlcpy(title, group_names[group], sizeof(title));
+		Com_sprintf(detail, sizeof(detail), "Unlock %d/%d", col + 1, Bag_GroupSize(group));
+		int offset = row - BAG_WALL - BAG_SLOTS * BAG_DROPS;
+		char state = group < BAG_SLOTS ? (equipped[group] == col + 1 ? '3' :
+			owned[group] & (1 << col) ? '2' : '1') :
+			offset < (int)strlen(other) ? other[offset] : '0';
+		Q_strlcpy(action, state == '3' ? "Equipped" : state == '2' ? "Owned" :
+			state == '1' ? "Locked" : "Disabled", sizeof(action));
+	}
+	else if (row > 0)
+	{
+		int slot = ((row - 1) % BAG_TOTAL) / BAG_COUNT;
+		int paint = (row - 1) % BAG_COUNT + 1 + series * BAG_COUNT;
+		qboolean locked = !(owned[slot] & (1 << (paint - 1)));
+		Com_sprintf(title, sizeof(title), "%s %d", group_names[slot], paint);
+		if (locked) Com_sprintf(detail, sizeof(detail), "%d pellets", pellets);
+		else Q_strlcpy(detail, bag_names[paint], sizeof(detail));
+		Q_strlcpy(action, locked ? (paint > BAG_DROPS ? "Milestone" : pellets >= BAG_CRAFT ? "Craft for 5" : "Need 5 pellets") :
+			equipped[slot] != paint ? "Equip" : row <= BAG_TOTAL ? "Unequip" : "Collection", sizeof(action));
+	}
+	Draw_Fill(x, y, w, h, PP_UI_SURFACE);
+	int top = SCR_PanelText(x + 2, y + 3, w - 4, 8, 2, title, true);
+	top = SCR_PanelText(x + 2, top + 2, w - 4, 8, 2, detail, false);
+	SCR_PanelText(x + 2, top + 2, w - 4, 8, (y + h - 46 - top) / 10, receipt, true);
+	SCR_PanelText(x + 2, y + h - 43, w - 4, 8, 1, action, true);
+	SCR_PanelText(x + 2, y + h - 32, w - 4, 8, 1, pad ? "Y Bags" : "B Bags", false);
+	SCR_PanelText(x, y + h - 21, w, 8, 1, pad ? "B Back" : "Esc Back", false);
+	if (seconds >= 0) SCR_PanelText(x, y + h - 10, w, 8, 1, va("%ds", seconds), true);
+}
+
 static void
 SCR_QMBags(char *data, int left, int top, int width, int height, qboolean gamepad)
 {
@@ -3545,6 +3872,12 @@ SCR_QMBags(char *data, int left, int top, int width, int height, qboolean gamepa
 		total += count[i];
 	}
 	if (!Bag_ReadArmory(encoded, owned[BAG_WEAPON], guns)) return;
+	if (SCR_SmallPanel(width) && (width < 224 || height < 220))
+	{
+		SCR_BagCard(left, top, width, height, row, series, balance, pellets, owned,
+			equipped, guns, available, style, other, receipt, gamepad, seconds);
+		return;
+	}
 	float s = fminf(width / 320.f, height / 320.f);
 	quartermaster_canvas_t c = {left + (int)((width-320*s)/2), top + (int)((height-320*s)/2), s, s, s >= .75f && s < 1};
 	SCR_QMFill(&c, 0, 0, 320, 320, PP_UI_SURFACE);
@@ -3785,26 +4118,31 @@ SCR_DMReadWinner(char *layout, dm_match_winner_t *winner)
 	return winner->names[0][0] && (count == 1 || winner->names[1][0]);
 }
 
-/* The best round, in the corner beside the title. The server words it. */
-static void
-SCR_DMDrawBest(const quartermaster_canvas_t *canvas, char *layout)
+/* The server supplies both lines of the best round. */
+static qboolean
+SCR_DMReadBest(char *layout, char lines[2][24])
 {
 	char *cursor = strstr(layout, DM_BEST_LAYOUT);
-	char lines[2][24];
 
 	if (!cursor || !strchr(cursor + 1, '\n'))
 	{
-		return;
+		return false;
 	}
 	cursor += sizeof(DM_BEST_LAYOUT) - 1;
-	for (int i = 0; i < ARRLEN(lines); i++)
+	for (int i = 0; i < 2; i++)
 	{
 		Q_strlcpy(lines[i], cursor ? COM_Parse(&cursor) : "", sizeof(lines[i]));
 	}
-	if (!lines[0][0])
-	{
+	return lines[0][0] != 0;
+}
+
+static void
+SCR_DMDrawBest(const quartermaster_canvas_t *canvas, char *layout)
+{
+	char lines[2][24];
+
+	if (!SCR_DMReadBest(layout, lines))
 		return;
-	}
 	SCR_QMFill(canvas, 187, 18, 113, 22, PP_UI_ROW);
 	SCR_QMFill(canvas, 187, 18, 1, 22, PP_UI_BRASS);
 	SCR_QMText(canvas, 191, 21, lines[0], 19, 0.7f, true);
@@ -3870,6 +4208,20 @@ SCR_DrawRoundResult(void)
 		.scale = scale, .y_scale = scale
 	};
 
+	if (SCR_UseHandheldScores(viddef.width, viddef.height))
+	{
+		int w = viddef.width, y = (viddef.height - 98) / 2;
+		Draw_Fill(2, y, w - 4, 98, PP_UI_SURFACE);
+		Draw_Fill(2, y, w - 4, 3, color);
+		SCR_PanelText(4, y + 10, w - 8, 14, 1, name ? "ROUND WINNER" : "ROUND OVER", true);
+		const char *result = name ? name : "DRAW";
+		int glyph = Q_min(20, (w - 8) / Q_max(1, (int)strlen(result)));
+		SCR_PanelText(4, y + 33, w - 8, glyph, 1, result, false);
+		SCR_PanelText(4, y + 63, w - 8, 12, 1, va("NEXT ROUND IN %d", seconds), true);
+		for (int i = 0; i < 4; ++i)
+			Draw_Fill(w / 2 - 42 + 22*i, y + 85, 18, 4, i < seconds ? color : PP_UI_EDGE);
+		return;
+	}
 	SCR_QMFill(&canvas, 31, 56, 258, 81, 0);
 	SCR_QMFill(&canvas, 32, 57, 256, 78, PP_UI_SURFACE);
 	SCR_QMFill(&canvas, 32, 57, 256, 2, color);
@@ -3931,6 +4283,16 @@ SCR_DMDrawSalute(const quartermaster_canvas_t *canvas, const clientinfo_t *ci,
 	Draw_SetUIOpacity(opacity);
 }
 
+#include "cl_matchhud.inc"
+
+static void
+SCR_DMHandheldCenter(int x, int y, int width, int size, const char *text, qboolean accent)
+{
+	int length = strlen(text);
+	int glyph = Q_min(size, (width - 8) / Q_max(1, length));
+	SCR_MHLetters(x + (width - glyph * length) / 2, y, glyph, text, length, accent);
+}
+
 static qboolean
 SCR_DrawDeathmatchWinner(void)
 {
@@ -3972,12 +4334,28 @@ SCR_DrawDeathmatchWinner(void)
 	Draw_SetUIOpacity(0.78f * arrive + 0.22f * (1 - leave));
 	Draw_Fill(0, 0, viddef.width, viddef.height, 0);
 	Draw_SetUIOpacity(arrive * leave);
-	SCR_QMFill(&canvas, 12, portraits ? 12 : 45, 296, portraits ? 216 : 150, PP_UI_EDGE);
-	SCR_QMFill(&canvas, 13, portraits ? 13 : 46, 294, portraits ? 214 : 148, PP_UI_SURFACE);
-	SCR_DMCenterText(&canvas, 160, portraits ? 24 : 63,
-		winner.count == 1 ? "MATCH WINNER" : "TIED FOR FIRST", 1.1f, true);
-	SCR_QMFill(&canvas, 160 - rule / 2, portraits ? 40 : 83, rule, 1, PP_UI_BRASS);
-	SCR_QMFill(&canvas, 160 - rule / 2, portraits ? 196 : 154, rule, 1, PP_UI_BRASS);
+	int w = viddef.width, h = viddef.height;
+	qboolean handheld = SCR_UseHandheldScores(w, h);
+	const char *heading = winner.count == 1 ? "MATCH WINNER" : "TIED FOR FIRST";
+	if (handheld)
+	{
+		/* Reserve room below the portraits for two full-width names and the score. */
+		canvas.scale = canvas.y_scale = fminf(scale, (h - 140) / 113.0f);
+		canvas.x = (w - (int)(320 * canvas.scale)) / 2;
+		canvas.y = 36 - (int)(49 * canvas.scale);
+		Draw_Fill(0, 0, w, h, PP_UI_SURFACE);
+		SCR_DMHandheldCenter(0, 7, w, 16, heading, true);
+		Draw_Fill(4, 28, w - 8, 1, PP_UI_BRASS);
+		Draw_Fill(4, h - 34, w - 8, 1, PP_UI_BRASS);
+	}
+	else
+	{
+		SCR_QMFill(&canvas, 12, portraits ? 12 : 45, 296, portraits ? 216 : 150, PP_UI_EDGE);
+		SCR_QMFill(&canvas, 13, portraits ? 13 : 46, 294, portraits ? 214 : 148, PP_UI_SURFACE);
+		SCR_DMCenterText(&canvas, 160, portraits ? 24 : 63, heading, 1.1f, true);
+		SCR_QMFill(&canvas, 160 - rule / 2, portraits ? 40 : 83, rule, 1, PP_UI_BRASS);
+		SCR_QMFill(&canvas, 160 - rule / 2, portraits ? 196 : 154, rule, 1, PP_UI_BRASS);
+	}
 
 	Draw_SetUIOpacity(reveal * leave);
 	if (first)
@@ -3987,6 +4365,24 @@ SCR_DrawDeathmatchWinner(void)
 	if (second)
 	{
 		SCR_DMDrawSalute(&canvas, second, 231, 108, 197, time, reveal * leave);
+	}
+	if (handheld)
+	{
+		int start = portraits ? 36 + (int)(113 * canvas.scale) : 29;
+		int lines = winner.count == 1 ? 1 : winner.count == 2 ? 2 : 3;
+		int row = (start + h - 34 - lines * 20) / 2 + y;
+		SCR_DMHandheldCenter(0, row, w, 16, winner.names[0], false);
+		if (lines > 1)
+			SCR_DMHandheldCenter(0, row + 20, w, 16, winner.names[1], false);
+		if (lines > 2)
+			SCR_DMHandheldCenter(0, row + 40, w, 12, va("+%d MORE", winner.count - 2), false);
+		if (stats[STAT_LAYOUTS] & LAYOUT_TEAM_DEATHMATCH)
+			SCR_DrawTeamScores(&cl.frame.playerstate, 0, h - 31, w, 2);
+		else
+			SCR_DMHandheldCenter(0, h - 25, w, 16,
+				va("%d %s", winner.score, PP_ScoreUnit(stats[STAT_MATCH_MODE], winner.score)), true);
+		Draw_SetUIOpacity(1.0f);
+		return true;
 	}
 	if (winner.count == 1)
 	{
@@ -4084,7 +4480,120 @@ SCR_DMReadAwards(char *layout, dm_award_card_t *cards, int *before, int *balance
 	return true;
 }
 
-#include "cl_matchhud.inc"
+static void
+SCR_AwardWinner(const dm_award_card_t *card, char *winner)
+{
+	/* Shorten the server's "Name & 2 more (7)" without losing the tie
+	 * count or the result. Names themselves can contain an ampersand. */
+	Q_strlcpy(winner, card->winner, sizeof(card->winner));
+	char *tie = strrchr(winner, '&');
+	if (tie && tie > winner && tie[-1] == ' ')
+	{
+		char *end;
+		long others = strtol(tie + 1, &end, 10);
+		if (others > 0 && others < MAX_CLIENTS && !strncmp(end, " more (", 7))
+		{
+			char suffix[sizeof(card->winner)];
+			Com_sprintf(suffix, sizeof(suffix), "+%ld%s", others, end + 5);
+			Q_strlcpy(tie, suffix, sizeof(card->winner) - (tie - winner));
+		}
+	}
+}
+
+/* Each local player sees their own winners, ties and wallet. At 120 lines,
+ * six pairs of native-size rows fit between an 8px heading and a balance. */
+static void
+SCR_SplitAward(int x, int y, int w, int step, const dm_award_card_t *card)
+{
+	const char *name = card->title;
+	if (!strncmp(name, "Most ", 5)) name += 5;
+	if (!strcmp(name, "Sprues Found")) name = "Sprues";
+	if (!strcmp(name, "Longest Streak")) name = "Streak";
+	char winner[sizeof(card->winner)];
+	SCR_AwardWinner(card, winner);
+	int cols = (w - 8) / 8;
+	Draw_Fill(x + 1, y, w - 2, step, card->won ? PP_UI_FOCUS : PP_UI_ROW);
+	if (card->won) Draw_Fill(x + 1, y, 2, step - 1, PP_UI_BRASS);
+	int title_cols = cols;
+	if (strcmp(winner, "No winner"))
+	{
+		char amount[8];
+		Com_sprintf(amount, sizeof(amount), "+%d", card->reward);
+		title_cols -= (int)strlen(amount) + 1;
+		SCR_MHLetters(x + w - 4 - 8 * strlen(amount), y, 8, amount, 4, true);
+	}
+	SCR_MHLetters(x + 4, y, 8, name, title_cols, true);
+	/* Shorten only the name when the result needs the remaining columns. */
+	if ((int)strlen(winner) > cols)
+	{
+		char *suffix = strrchr(winner, '(');
+		char *others = strrchr(winner, '+');
+		if (others && suffix && others < suffix && (int)strlen(others) + 2 <= cols)
+			suffix = others;
+		if (suffix && suffix > winner)
+		{
+			int keep = cols - (int)strlen(suffix) - 1;
+			if (keep > 0)
+			{
+				winner[keep] = '>';
+				memmove(winner + keep + 1, suffix, strlen(suffix) + 1);
+			}
+		}
+	}
+	SCR_MHLetters(x + 4, y + 8, 8, winner, cols, card->won);
+}
+
+/* Use the full height of the square panel. Keep all six award rows fixed
+ * while the winners appear so the player can keep reading earlier rows. */
+static void
+SCR_DMHandheldCard(int x, int y, int w, int step, const dm_award_card_t *card)
+{
+	qboolean awarded = strcmp(card->winner, "No winner") != 0;
+	int right = x + w - 6, text = x + 8;
+	int title = Q_min(12, (step - 3) / 2);
+	int length = strlen(card->title);
+	char winner[sizeof(card->winner)];
+
+	Draw_Fill(x + 2, y, w - 4, step - 1, card->won ? PP_UI_FOCUS : PP_UI_ROW);
+	if (card->won)
+		Draw_Fill(x + 2, y, 3, step - 1, PP_UI_BRASS);
+	if (awarded)
+	{
+		char reward[8];
+		Com_sprintf(reward, sizeof(reward), "+%d", card->reward);
+		/* Give the title, reward and icon the same share per character. */
+		title = Q_min(title, (right - text - 6) / (length + (int)strlen(reward) + 1));
+		right -= title;
+		Draw_StretchPic(right, y + 1, title, title, "i_sprues.png");
+		right -= 2 + title * (int)strlen(reward);
+		SCR_MHLetters(right, y + 1, title, reward, 4, true);
+	}
+	else
+		title = Q_min(title, (right - text) / Q_max(1, length));
+	SCR_MHLetters(text, y + 1, title, card->title, length, card->won);
+
+	SCR_AwardWinner(card, winner);
+	int glyph = Q_min(16, Q_min(step - title - 3, (w - 12) / Q_max(1, (int)strlen(winner))));
+	SCR_MHLetters(text, y + title + 2, glyph, winner, sizeof(winner), card->won);
+}
+
+static void
+SCR_DMHandheldBalance(int x, int y, int w, int total, int gain, const char *next)
+{
+	char amount[16];
+	Com_sprintf(amount, sizeof(amount), "%d", total);
+	int right = x + w - 6;
+	int digits = strlen(amount);
+	int length = strlen(next);
+	int available = right - (x + 24) - 4;
+	int size = Q_min(16, Q_max(available / (digits + length), (available - 10 * length) / digits));
+	int glyph = Q_min(12, (available - digits * size) / length);
+
+	Draw_Fill(x + 2, y, w - 4, 1, PP_UI_BRASS);
+	Draw_StretchPic(x + 5, y + 3, 16, 16, "i_sprues.png");
+	SCR_MHLetters(x + 24, y + 11 - size / 2, size, amount, 10, true);
+	SCR_MHLetters(right - glyph * length, y + 11 - glyph / 2, glyph, next, length, gain > 0);
+}
 
 static void
 SCR_DMDrawAwardCard(const quartermaster_canvas_t *canvas, const match_canvas_t *panels,
@@ -4223,17 +4732,52 @@ SCR_DrawDeathmatchAwards(char *layout, const frame_t *frame, int left, int top, 
 	Draw_SetUIOpacity(backdrop + (1 - backdrop) * fade);
 	Draw_Fill(left, top, width, height, 0);
 	Draw_SetUIOpacity(scene * title);
-	SCR_QMFill(&canvas, 9, 10, 302, 220, PP_UI_EDGE);
-	SCR_QMFill(&canvas, 10, 11, 300, 218, PP_UI_SURFACE);
-	SCR_QMText(&canvas, 20, 21 + (int)(5 * (1 - title)), has_winner ? "MATCH AWARDS" : "MATCH COMPLETE",
-		14, 1.7f, false);
-	SCR_DMDrawBest(&canvas, layout);
-	SCR_QMFill(&canvas, 20, 44, (int)(280 * SCR_QMFade((time - 1250) / 1100.0f)), 1, PP_UI_BRASS);
+	qboolean handheld = SCR_UseHandheldScores(width, height);
+	const char *heading = has_winner ? "MATCH AWARDS" : "MATCH COMPLETE";
+	int row_top = top, step = 0;
+	qboolean split = !handheld && SCR_SmallPanel(width) && height >= 112;
+	if (split)
+	{
+		Draw_Fill(left, top, width, height, PP_UI_SURFACE);
+		if (height >= 116)
+		{
+			SCR_PanelText(left, top + 1, width, 8, 1, "MATCH AWARDS", false);
+			row_top += 10;
+		}
+		step = (height - (row_top - top) - 10) / DM_AWARD_COUNT;
+	}
+	else if (handheld)
+	{
+		char lines[2][24];
+		Draw_Fill(left, top, width, height, PP_UI_SURFACE);
+		SCR_DMHandheldCenter(left, top + 2, width, 16, heading, false);
+		row_top += 20;
+		if (SCR_DMReadBest(layout, lines))
+		{
+			for (int i = 0; i < 2 && lines[i][0]; i++)
+			{
+				SCR_DMHandheldCenter(left, row_top, width, 10, lines[i], i == 0);
+				row_top += 11;
+			}
+		}
+		Draw_Fill(left + 2, row_top, width - 4, 1, PP_UI_BRASS);
+		row_top += 2;
+		step = (top + height - row_top - (before < 0 ? 0 : 22)) / DM_AWARD_COUNT;
+	}
+	else
+	{
+		SCR_QMFill(&canvas, 9, 10, 302, 220, PP_UI_EDGE);
+		SCR_QMFill(&canvas, 10, 11, 300, 218, PP_UI_SURFACE);
+		SCR_QMText(&canvas, 20, 21 + (int)(5 * (1 - title)), heading,
+			14, 1.7f, false);
+		SCR_DMDrawBest(&canvas, layout);
+		SCR_QMFill(&canvas, 20, 44, (int)(280 * SCR_QMFade((time - 1250) / 1100.0f)), 1, PP_UI_BRASS);
+	}
 
 	match_row_t rows[DM_TABLE_ROWS];
 	match_canvas_t panels = SCR_MHPanels(left, top, width, height);
 	/* Only where its small letters can be read. */
-	int scores = panels.unit * 20 >= 8 ? Q_min(DM_AWARD_COUNT, SCR_ReadMatchTable(layout, rows)) : 0;
+	int scores = !handheld && !split && panels.unit * 20 >= 8 ? Q_min(DM_AWARD_COUNT, SCR_ReadMatchTable(layout, rows)) : 0;
 
 	for (int i = 0; i < DM_AWARD_COUNT; i++)
 	{
@@ -4247,7 +4791,14 @@ SCR_DrawDeathmatchAwards(char *layout, const frame_t *frame, int left, int top, 
 			Draw_SetUIOpacity(scene * SCR_QMFade(age / 350.0f));
 			SCR_DMDrawFinalScore(&panels, &rows[i], i, rows[i].player == SCR_FramePlayer(frame));
 		}
-		SCR_DMDrawAwardCard(&canvas, &panels, &cards[i], i, age, scene, scores > 0);
+		if (handheld || split)
+		{
+			Draw_SetUIOpacity(scene * SCR_QMFade(age / 350.0f));
+			if (split) SCR_SplitAward(left, row_top + i * step, width, step, &cards[i]);
+			else SCR_DMHandheldCard(left, row_top + i * step, width, step, &cards[i]);
+		}
+		else
+			SCR_DMDrawAwardCard(&canvas, &panels, &cards[i], i, age, scene, scores > 0);
 		SCR_DMAwardCue(&dm_award_audio.reveals, i, age, "misc/menu2.wav", 0.80f);
 		if (cards[i].won && cards[i].reward > 0 && before >= 0 && gain < balance - before)
 		{
@@ -4263,14 +4814,26 @@ SCR_DrawDeathmatchAwards(char *layout, const frame_t *frame, int left, int top, 
 	if (before >= 0)
 	{
 		Draw_SetUIOpacity(scene * title * SCR_QMFade((time - 1900) / 500.0f));
-		SCR_QMFill(&canvas, 14, 191, 292, 32, PP_UI_ROW);
-		SCR_QMFill(&canvas, 14, 191, 292, 1, PP_UI_BRASS);
-		SCR_QMPicture(&canvas, 22, 200, 15, 15, "i_sprues.png");
-		SCR_QMText(&canvas, 44, 197, "SPRUES", 6, 0.875f, false);
-		SCR_QMText(&canvas, 44, 207, va("%d", before + gain), 10, 1.5f, true);
-		const char *next = balance > before ? va("+%d IN AWARDS", gain) :
-			strstr(layout, "\"Quartermaster opens next\"") ? "SHOP OPENS NEXT" : "NEXT ROUND SOON";
-		SCR_QMText(&canvas, 300 - 8 * (int)strlen(next), 203, next, 16, 1.0f, true);
+		char next[32];
+		if (balance > before)
+			Com_sprintf(next, sizeof(next), "+%d IN AWARDS", gain);
+		else
+			Q_strlcpy(next, strstr(layout, "\"Quartermaster opens next\"") ?
+				"SHOP OPENS NEXT" : "NEXT ROUND SOON", sizeof(next));
+		if (split)
+			SCR_PanelText(left, top + height - 9, width, 8, 1,
+				va("%d +%d", before + gain, gain), true);
+		else if (handheld)
+			SCR_DMHandheldBalance(left, top + height - 22, width, before + gain, gain, next);
+		else
+		{
+			SCR_QMFill(&canvas, 14, 191, 292, 32, PP_UI_ROW);
+			SCR_QMFill(&canvas, 14, 191, 292, 1, PP_UI_BRASS);
+			SCR_QMPicture(&canvas, 22, 200, 15, 15, "i_sprues.png");
+			SCR_QMText(&canvas, 44, 197, "SPRUES", 6, 0.875f, false);
+			SCR_QMText(&canvas, 44, 207, va("%d", before + gain), 10, 1.5f, true);
+			SCR_QMText(&canvas, 300 - 8 * (int)strlen(next), 203, next, 16, 1.0f, true);
+		}
 	}
 	Draw_SetUIOpacity(1.0f);
 }
@@ -4740,10 +5303,11 @@ SCR_DrawGameBirdStats(void)
 	if (ps->stats[STAT_TIMER] > 0)
 	{
 		icon = SCR_GameBirdStatIcon(ps, STAT_TIMER_ICON, "");
-		SCR_DrawFieldScaled(margin, margin, 0, 2, ps->stats[STAT_TIMER], scale);
+		int timer_y = margin + (int)(SCR_HUD_STAT_ROW_STEP * scale);
+		SCR_DrawFieldScaled(margin, timer_y, 0, 2, ps->stats[STAT_TIMER], scale);
 		if (icon[0])
 		{
-			Draw_PicScaled(margin + (int)(36 * scale), margin, icon, scale);
+			Draw_PicScaled(margin + (int)(36 * scale), timer_y, icon, scale);
 		}
 	}
 	if (ps->stats[STAT_PICKUP_STRING] > 0 && ps->stats[STAT_PICKUP_STRING] < MAX_CONFIGSTRINGS)
@@ -4752,7 +5316,15 @@ SCR_DrawGameBirdStats(void)
 		int columns = (viddef.width - 2 * margin) / (8 * scale);
 		Q_strlcpy(text, cl.configstrings[ps->stats[STAT_PICKUP_STRING]],
 			(size_t)Q_min(columns + 1, (int)sizeof(text)));
-		DrawStringScaled((viddef.width - (int)(strlen(text) * 8 * scale)) / 2,
+		if (SCR_SmallPanel(viddef.width))
+		{
+			int glyph = strlen(text) <= 22 ? 10 : 8;
+			int rows = (int)strlen(text) * glyph > viddef.width - 8 ? 2 : 1;
+			int y = viddef.height - 30 - rows * (glyph + 2);
+			Draw_Fill(2, y - 1, viddef.width - 4, rows * (glyph + 2) + 1, PP_UI_SURFACE);
+			SCR_PanelText(4, y + 1, viddef.width - 8, glyph, rows, text, false);
+		}
+		else DrawStringScaled((viddef.width - (int)(strlen(text) * 8 * scale)) / 2,
 			viddef.height - margin - (int)(52 * scale), text, scale);
 	}
 	icon = SCR_GameBirdStatIcon(ps, STAT_HELPICON, "");
@@ -4768,13 +5340,22 @@ SCR_DrawGameBirdStats(void)
 	icon = SCR_GameBirdStatIcon(ps, STAT_SELECTED_ICON, "");
 	if (icon[0])
 	{
-		Draw_PicScaled(margin, margin + (int)(36 * scale), icon, scale);
+		Draw_PicScaled(margin, margin, icon, scale);
 	}
 	if (!(ps->stats[STAT_SPECTATOR] && (ps->stats[STAT_LAYOUTS] & LAYOUT_DEATHMATCH)) &&
 		(ps->stats[STAT_FRAGS] || ps->stats[STAT_SPECTATOR]))
 	{
-		DrawStringScaled(margin, viddef.height - margin - (int)(68 * scale),
-			ps->stats[STAT_SPECTATOR] ? "SPECTATOR" : va("%d %s", ps->stats[STAT_FRAGS], PP_ScoreUnit(ps->stats[STAT_MATCH_MODE], ps->stats[STAT_FRAGS])), scale);
+		const char *line = ps->stats[STAT_SPECTATOR] ? "SPECTATOR" :
+			va("%d %s", ps->stats[STAT_FRAGS], PP_ScoreUnit(ps->stats[STAT_MATCH_MODE], ps->stats[STAT_FRAGS]));
+		if (SCR_SmallPanel(viddef.width))
+		{
+			int y = viddef.height - 64;
+			if (ps->pmove.pm_type == PM_VEHICLE && !(ps->stats[STAT_LAYOUTS] & LAYOUT_JEEP_DRIVER))
+				line = va("%d", ps->stats[STAT_FRAGS]);
+			Draw_Fill(2, y, 4 + 8 * strlen(line), 12, PP_UI_SURFACE);
+			DrawStringScaled(4, y + 2, line, 1);
+		}
+		else DrawStringScaled(margin, viddef.height - margin - (int)(68 * scale), line, scale);
 	}
 }
 
@@ -4793,30 +5374,49 @@ SCR_DrawStats(void)
 		const player_state_t *ps = &cl.frame.playerstate;
 		float badges = fminf(scale, fminf(viddef.width / 320.0f, viddef.height / 240.0f));
 		int inset = Q_max(4, (int)(8 * badges));
-		int badge_y = inset;
-		if (ps->stats[STAT_LAYOUTS] & LAYOUT_TEAM_DEATHMATCH)
-		{
-			badge_y += SCR_MatchPanelsWork(ps) ? 0 : Q_max(18, (int)(18 * scale));
-		}
+		int badge_y = inset, badge_x = inset;
+		int team_y = (int)(6 * scale);
+		int objective_y = team_y;
+		qboolean teams = ps->stats[STAT_LAYOUTS] & LAYOUT_TEAM_DEATHMATCH;
 		if (scr_gamebird_hud && scr_gamebird_hud->value)
 		{
-			badge_y = Q_max(badge_y, 4 + (int)(72 * badges));
+			/* Weapon, perks, ultimate and grenade count share the top row.
+			 * The second row has the timer and sprues in the corners. */
+			int row = (int)(SCR_HUD_STAT_ROW_STEP * badges);
+			badge_x = 4 + row;
+			badge_y = 4;
+			team_y = 4 + row;
+			objective_y = 4 + 2 * row;
+			if (SCR_SmallPanel(viddef.width))
+			{
+				/* Keep the entire score strip below both corner counters. */
+				team_y = objective_y;
+				objective_y += teams ? 16 : 0;
+			}
 		}
-		SCR_DrawLoadoutHUD(ps, -1, inset, badge_y, badges);
+		else if (teams)
+		{
+			badge_y += SCR_MatchPanelsWork(ps) ? 0 : Q_max(18, (int)(18 * scale));
+			objective_y += Q_max(16, (int)(16 * scale));
+		}
+		SCR_DrawLoadoutHUD(ps, -1, badge_x, badge_y, badges);
 		panels = SCR_DrawMatchHUD(ps, scale);
 		if (!panels)
 		{
-			SCR_DrawTeamScores(&cl.frame.playerstate, 0, (int)(6 * scale), viddef.width, scale);
-			SCR_DrawObjective(ps, 0, (int)(6 * scale) +
-				((ps->stats[STAT_LAYOUTS] & LAYOUT_TEAM_DEATHMATCH) ? Q_max(16, (int)(16 * scale)) : 0),
-				viddef.width, badges);
+			qboolean score_table = SCR_UseHandheldScores(viddef.width, viddef.height) &&
+				(ps->stats[STAT_LAYOUTS] & 1) && strstr(cl.layout, "client ");
+			if (!score_table)
+			{
+				SCR_DrawTeamScores(ps, 0, team_y, viddef.width, scale);
+				SCR_DrawObjective(ps, 0, objective_y, viddef.width, badges);
+			}
 			const char *arrival = M_ArrivalLine();
-			if (arrival)
+			if (arrival && !score_table)
 			{
 				int strip = Q_max(6, (int)(8 * badges)) * 3 / 2 + Q_max(2, (int)(2 * badges));
 
-				SCR_DrawStrip(arrival, 0, (int)(6 * scale) + (ps->stats[STAT_MATCH_MODE] ? strip : 0) +
-					((ps->stats[STAT_LAYOUTS] & LAYOUT_TEAM_DEATHMATCH) ? Q_max(16, (int)(16 * scale)) : 0),
+				if (SCR_SmallPanel(viddef.width)) strip = 28;
+				SCR_DrawStrip(arrival, 0, objective_y + (ps->stats[STAT_MATCH_MODE] ? strip : 0),
 					viddef.width, badges);
 			}
 		}
@@ -5343,6 +5943,7 @@ SCR_DrawTankHUD(const player_state_t *ps, const ss_local_player_t *slot, const c
 	int height = 2 * row + (exit_len ? glyph + 2 * pad : 0);
 	int left = x + w - glyph - width;
 	int top = y + h - glyph - height;
+	if (SCR_SmallPanel(w) && h >= 220) top -= 22;
 
 	Draw_Fill(left, top, width, height, PP_UI_SURFACE);
 	if (exit_len)
@@ -5504,10 +6105,22 @@ SCR_DrawVehicleHint(const player_state_t *ps, int local_player,
 		int seconds = ps->stats[STAT_VEHICLE_SECONDS];
 		char timer[24];
 		Com_sprintf(timer, sizeof(timer), "REMAINING FUEL %d:%02d", seconds / 60, seconds % 60);
+		qboolean split_timer = SCR_SmallPanel(w) && h < 220 && ps->stats[STAT_MATCH_MODE];
+		if (split_timer)
+			Com_sprintf(timer, sizeof(timer), "FUEL %d:%02d", seconds / 60, seconds % 60);
 		int length = (int)strlen(timer);
 		glyph = Q_max(1, Q_min(Q_min((w - 8) / length, h / 20), (int)(8 * Q_max(1.0f, scale))));
+		if (split_timer) glyph = 8;
 		text_width = length * glyph;
 		int left = x + (w - text_width) / 2, top = y + h / 4 - glyph / 2;
+		if (split_timer) top = y + 45;
+		if (SCR_SmallPanel(w) && h >= 220)
+		{
+			/* The objective may take two lines below the team totals. */
+			top = y + 4 + 2 * (int)(SCR_HUD_STAT_ROW_STEP * fminf(w / 320.f, h / 240.f))
+				+ ((layouts & LAYOUT_TEAM_DEATHMATCH) ? 16 : 0)
+				+ (ps->stats[STAT_MATCH_MODE] ? 28 : 0) + 3;
+		}
 		Draw_Fill(left - 3, top - 3, text_width + 6, glyph + 6, seconds <= 10 ? 180 : PP_UI_SURFACE);
 		DrawStringScaled(left, top, timer, glyph / 8.0f);
 		SCR_AddDirtyPoint(left - 3, top - 3);
@@ -5656,7 +6269,7 @@ SCR_DrawPlayerTip(cl_player_tips_t *tips, int slot_index,
 {
 	static const char badge[] = "/pics/player_tip.png";
 	char lines[OVERLAY_LINES][OVERLAY_COLUMNS + 1];
-	int glyph = Q_max(5, Q_min(24, Q_min(width / 28, height / 32)));
+	int glyph = SCR_SmallPanel(width) && width >= 224 ? 8 : Q_max(5, Q_min(24, Q_min(width / 28, height / 32)));
 	int pad = Q_max(3, glyph / 2);
 	int badge_size = 3 * glyph;
 	int columns = Q_min(OVERLAY_COLUMNS, (width - badge_size - 5 * pad) / glyph);

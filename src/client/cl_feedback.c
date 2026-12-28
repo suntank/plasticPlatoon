@@ -277,6 +277,7 @@ FB_DrawCentered(int cx, int cy, const char *pic, float scale, float opacity)
 static int
 FB_DrawText(int x, int y, const char *text, float scale)
 {
+	scale = Q_max(1.f, scale);
 	for (; *text; text++, x += (int)(8 * scale))
 	{
 		Draw_CharScaled(x, y, (unsigned char)*text, scale);
@@ -288,7 +289,7 @@ FB_DrawText(int x, int y, const char *text, float scale)
 static int
 FB_TextWidth(const char *text, float scale)
 {
-	return (int)(strlen(text) * 8 * scale);
+	return (int)(strlen(text) * 8 * Q_max(1.f, scale));
 }
 
 static void
@@ -407,7 +408,7 @@ FB_DrawNotices(const fb_view_t *view, int cx, int top, int w, float scale)
 	float sprues = FB_Enabled(cl_killnotice) ? FB_Envelope(view->sprues_time, FB_SPRUES_MS) : 0.0f;
 	qboolean paid = sprues > 0.0f && abs(view->sprues_time - view->kill_time) < FB_SAME_EVENT_MS;
 	char name[16] = "", amount[16] = "", streak[8] = "";
-	int icon = (int)(24 * scale), gap = (int)(6 * scale), text_h = (int)(8 * scale);
+	int icon = (int)(24 * scale), gap = (int)(6 * scale), text_h = (int)(8 * Q_max(1.f, scale));
 	int width = 0, x, y;
 
 	if (kill > 0.0f)

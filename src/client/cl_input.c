@@ -982,14 +982,14 @@ CL_UpdateLadderAim(usercmd_t *cmd, const vec3_t devices_from)
 }
 
 static void
-CL_UpdateGameBirdLevel(const vec3_t before)
+CL_UpdateGameBirdLevel(qboolean manual_pitch)
 {
 	/* The button still enables manual pitch on the GameBird D-pad. */
-	PP_UpdateADSLevel(&gb_autolevel, cl.viewangles, (in_ads.state & 1) != 0,
+	PP_UpdateGameBirdLevel(&gb_autolevel, cl.viewangles, (in_ads.state & 1) != 0,
+		cl_ladder_aim.active,
 		cl_gamebird_autolevel && cl_gamebird_autolevel->value > 0 &&
 		cls.state == ca_active && cls.key_dest == key_game &&
-		cl.frame.playerstate.pmove.pm_type < PM_DEAD && !cl_ladder_aim.active,
-		fabsf(cl.viewangles[PITCH] - before[PITCH]) > 0.0001f,
+		cl.frame.playerstate.pmove.pm_type < PM_DEAD, manual_pitch,
 		SHORT2ANGLE(cl.frame.playerstate.pmove.delta_angles[PITCH]),
 		frame_msec * 0.001f,
 		cl_gamebird_autolevel_time ? cl_gamebird_autolevel_time->value : 0.25f);
@@ -1386,12 +1386,14 @@ CL_RefreshCmd(void)
 	IN_Move(cmd);
 	if (!menu_open)
 	{
-		CL_UpdateGameBirdLevel(before_look);
+		/* Ladder tilt and removing its free-aim offset are not look input. */
+		qboolean manual_pitch = fabsf(cl.viewangles[PITCH] - before_look[PITCH]) > 0.0001f;
 		PP_AimAssistADS(cl.viewangles, &cl.frame.playerstate, frame_msec * 0.001f,
 			Cvar_VariableValue("cl_aimassist_strength"), Cvar_VariableValue("cl_aimassist_speed"),
 			cls.state == ca_active && cls.key_dest == key_game && CL_IsADSHeld() &&
 			Key_UsingGamepad() && Cvar_VariableValue("cl_aimassist") > 0);
 		CL_UpdateLadderAim(cmd, before_devices);
+		CL_UpdateGameBirdLevel(manual_pitch);
 	}
 #endif
 
@@ -1448,7 +1450,7 @@ CL_RefreshMove(void)
 	VectorCopy(cl.viewangles, before_look);
 	CL_BaseMove(cmd);
 	IN_Move(cmd);
-	CL_UpdateGameBirdLevel(before_look);
+	CL_UpdateGameBirdLevel(fabsf(cl.viewangles[PITCH] - before_look[PITCH]) > 0.0001f);
 	PP_AimAssistADS(cl.viewangles, &cl.frame.playerstate, frame_msec * 0.001f,
 		Cvar_VariableValue("cl_aimassist_strength"), Cvar_VariableValue("cl_aimassist_speed"),
 		cls.state == ca_active && cls.key_dest == key_game && CL_IsADSHeld() &&

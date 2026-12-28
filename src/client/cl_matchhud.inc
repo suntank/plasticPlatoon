@@ -68,6 +68,79 @@ SCR_MHLetters(int x, int y, int glyph, const char *text, int max_chars, qboolean
 	SCR_AddDirtyPoint(x + Q_min(max_chars, (int)strlen(text)) * glyph, y + glyph);
 }
 
+qboolean
+SCR_UseHandheldScores(int width, int height)
+{
+	return scr_gamebird_hud && scr_gamebird_hud->value &&
+		width >= 224 && width <= 400 && height >= 220;
+}
+
+/* The 240px panel has room for eight players at twice the native font
+ * size. Leave the team score above and the respawn/shop prompt below. */
+void
+SCR_DrawHandheldScores(const handheld_score_t *rows, int count, int x, int y, int width, int height)
+{
+	int bottom = height * 4 / 5;
+	int step = Q_min(22, (bottom - 42) / Q_max(count, 1));
+	int glyph = Q_min(16, step - 2);
+	int top = y + 22 + (bottom - 42 - count * step) / 2;
+	int right = x + width - 6, score_x = right - 50;
+	int name_x = x + 9;
+
+	if (cl.frame.playerstate.stats[STAT_LAYOUTS] & LAYOUT_TEAM_DEATHMATCH)
+	{
+		Draw_Fill(x, y, width, 22, PP_UI_SURFACE);
+		SCR_DrawTeamScores(&cl.frame.playerstate, x, y + 4, width, 1);
+	}
+	Draw_Fill(x + 2, top, width - 4, 20 + count * step, PP_UI_SURFACE);
+	SCR_MHLetters(name_x, top + 3, 12, "PLAYER", 6, true);
+	SCR_MHLetters(score_x - 60, top + 3, 12, "SCORE", 5, true);
+	SCR_MHLetters(right - 40, top + 4, 10, "PING", 4, true);
+	Draw_Fill(x + 2, top + 17, width - 4, 1, PP_UI_BRASS);
+	top += 20;
+	for (int i = 0; i < count; i++, top += step)
+	{
+		const handheld_score_t *row = &rows[i];
+		qboolean local = row->local >= 0;
+		char name[32], score[16];
+		int mid = top + (step - 1) / 2;
+
+		Draw_Fill(x + 2, top, width - 4, step - 1, local ? PP_UI_FOCUS : PP_UI_ROW);
+		if (local)
+			Draw_Fill(x + 2, top, 3, step - 1, PP_UI_BRASS);
+
+		Com_sprintf(score, sizeof(score), "%d", row->score);
+		int digits = strlen(score);
+		int size = Q_min(glyph, 88 / digits);
+		int start = score_x - size * digits;
+		SCR_MHLetters(start, mid - size / 2, size, score, digits, local);
+
+		if (row->local > 0)
+			Com_sprintf(name, sizeof(name), "P%d %s", row->local, row->name);
+		else
+			Q_strlcpy(name, row->name, sizeof(name));
+		int space = start - name_x - 6;
+		int letter = Q_min(glyph, Q_max(12, space / Q_max(1, (int)strlen(name))));
+		int columns = space / letter;
+		if ((int)strlen(name) > columns)
+			name[columns - 1] = '>';
+		SCR_MHLetters(name_x, mid - letter / 2, letter, name, columns, local);
+
+		/* Keep minutes beside the score when both lines fit. */
+		qboolean time = row->minutes >= 0 && step >= 18;
+		const char *ping = va("%d", Q_clamp(row->ping, 0, 9999));
+		int px = time ? 8 : Q_min(10, glyph);
+		SCR_MHLetters(right - px * (int)strlen(ping), mid - (time ? 8 : px / 2), px, ping, 4, false);
+		if (time)
+		{
+			const char *mins = va("%dm", Q_min(row->minutes, 9999));
+			SCR_MHLetters(right - 8 * (int)strlen(mins), mid, 8, mins, 5, false);
+		}
+	}
+	SCR_AddDirtyPoint(x, y);
+	SCR_AddDirtyPoint(x + width - 1, y + bottom - 1);
+}
+
 static void
 SCR_MHText(const match_canvas_t *c, float x, float y, float size, const char *text, qboolean accent)
 {

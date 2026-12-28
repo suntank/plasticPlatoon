@@ -2,6 +2,7 @@
 #include "header/shake.h"
 #include "cl_feedback.h"
 #include "header/performance.h"
+#include "header/handheld_scores.h"
 #include "input/header/input.h"
 #include "input/header/aim_assist.h"
 #define client_state_t server_client_state_t
@@ -2059,6 +2060,23 @@ SS_DrawSharedScoreboard(void)
 		}
 	}
 
+	if (SCR_UseHandheldScores(viddef.width, viddef.height))
+	{
+		handheld_score_t rows[DM_TABLE_ROWS];
+		int visible = Q_min(count, ARRLEN(rows));
+
+		for (i = 0; i < visible; ++i)
+		{
+			const client_t *client = entries[i].server_client;
+			int slot = entries[i].local_slot;
+
+			rows[i] = (handheld_score_t){client->name, entries[i].score, client->ping,
+				-1, slot < 0 ? -1 : slot + 1};
+		}
+		SCR_DrawHandheldScores(rows, visible, 0, 0, viddef.width, viddef.height);
+		return;
+	}
+
 	if (viddef.width <= 400 || viddef.height <= 300)
 	{
 		int score_x = viddef.width - 104;
@@ -2279,6 +2297,14 @@ SS_DrawViewportStringAtBottom(const ss_viewport_t *viewport, const char *text,
 		return;
 	}
 
+	if (SCR_UseHandheldScores(viddef.width, viddef.height))
+	{
+		int cols = (viewport->w - 8) / 8;
+		y = viewport->y + viewport->h - 11 - line_index * 10;
+		Draw_Fill(viewport->x + 2, y - 1, Q_min(cols, (int)strlen(text)) * 8 + 4, 10, PP_UI_SURFACE);
+		SS_DrawCompactString(viewport->x + 4, y, text, cols, highlighted);
+		return;
+	}
 	y = viewport->y + viewport->h - (int)((12 + line_index * 10) * scale);
 	SS_DrawString(viewport->x + (int)(8 * scale), y, text, highlighted, scale);
 }
@@ -2329,6 +2355,26 @@ SS_DrawViewportInventory(int slot_index, const ss_viewport_t *viewport, float sc
 		return;
 	}
 
+	if (SCR_UseHandheldScores(viddef.width, viddef.height))
+	{
+		int cols = (viewport->w - 8) / 8;
+		x = viewport->x + 4;
+		y = viewport->y + 4;
+		display_items = Q_min(count, (viewport->h - 40) / 12);
+		top = Q_clamp(selected_num - display_items / 2, 0, count - display_items);
+		Draw_Fill(viewport->x, viewport->y, viewport->w, viewport->h, PP_UI_SURFACE);
+		SS_DrawCompactString(x, y, "QTY  ITEM", cols, true);
+		for (i = top; i < top + display_items; ++i)
+		{
+			char line[96];
+			int item = index[i];
+			Com_sprintf(line, sizeof(line), "%3d %s", inv[item], cl.configstrings[CS_ITEMS + item]);
+			SS_DrawCompactString(x, y + 13 + (i - top) * 12, line, cols, item == selected_item);
+		}
+		SS_DrawViewportStringAtBottom(viewport, "L/R SELECT", 1, false, 1);
+		SS_DrawViewportStringAtBottom(viewport, "UP USE DN BACK", 0, false, 1);
+		return;
+	}
 	if (viewport->h < (int)(200 * scale))
 	{
 		display_items = 5;
@@ -3211,19 +3257,21 @@ SS_BuildSlotCmd(ss_local_player_t *slot, float input_time)
 	}
 	PP_ScaleADSLook(before_look, slot->viewangles, look_scale);
 	slot->viewangles[YAW] += flick_yaw;
-	PP_UpdateADSLevel(&slot->gb_autolevel, slot->viewangles, slot->ads_down,
-		Cvar_VariableValue("cl_gamebird_autolevel") > 0 &&
-		!slot->menu_open && cls.key_dest == key_game && !slot->ladder_aim.active &&
-		(!slot->snapshot_valid || slot->frame.playerstate.pmove.pm_type < PM_DEAD),
-		fabsf(slot->viewangles[PITCH] - before_look[PITCH]) > 0.0001f,
-		slot->snapshot_valid ? SS_GetDeltaAngle(&slot->frame.playerstate, PITCH) : 0,
-		input_time, Cvar_VariableValue("cl_gamebird_autolevel_time"));
+	qboolean manual_pitch = fabsf(slot->viewangles[PITCH] - before_look[PITCH]) > 0.0001f;
 	PP_AimAssistADS(slot->viewangles, slot->snapshot_valid ? &slot->frame.playerstate : NULL,
 		input_time, Cvar_VariableValue("cl_aimassist_strength"),
 		Cvar_VariableValue("cl_aimassist_speed"), slot->device_index >= 2 &&
 		ads_held && !slot->menu_open && cls.key_dest == key_game &&
 		Cvar_VariableValue("cl_aimassist") > 0);
 	SS_UpdateSlotLadderAim(slot, cmd, before_devices, input_time, ads_held);
+	PP_UpdateGameBirdLevel(&slot->gb_autolevel, slot->viewangles, slot->ads_down,
+		slot->ladder_aim.active,
+		Cvar_VariableValue("cl_gamebird_autolevel") > 0 &&
+		!slot->menu_open && cls.key_dest == key_game &&
+		(!slot->snapshot_valid || slot->frame.playerstate.pmove.pm_type < PM_DEAD),
+		manual_pitch,
+		slot->snapshot_valid ? SS_GetDeltaAngle(&slot->frame.playerstate, PITCH) : 0,
+		input_time, Cvar_VariableValue("cl_gamebird_autolevel_time"));
 	SS_ClampSlotPitch(slot, slot->snapshot_valid ? &slot->frame.playerstate : NULL);
 
 	cmd->angles[PITCH] = ANGLE2SHORT(slot->viewangles[PITCH]);
@@ -3803,6 +3851,12 @@ SS_DrawViewportHUD(int slot_index)
 		return;
 	}
 
+	qboolean handheld = SCR_UseHandheldScores(viddef.width, viddef.height);
+	if (handheld && inventory_open)
+	{
+		SS_DrawViewportInventory(slot_index, viewport, scale);
+		return;
+	}
 	float name_scale = Q_max(1.0f, scale);
 	margin = (int)(8 * scale);
 	stat_y = viewport->y + margin + (int)(12 * name_scale);
@@ -3811,8 +3865,11 @@ SS_DrawViewportHUD(int slot_index)
 	right_x = viewport->x + viewport->w - margin;
 
 	int name_columns = (int)((right_x - left_x) / (8 * name_scale));
-	SS_DrawString(left_x, viewport->y + margin,
-		va("%.*s", name_columns, SS_SlotDisplayName(slot)), true, name_scale);
+	if (handheld && SCR_DrawObjective(ps, viewport->x, viewport->y + 1, viewport->w, scale))
+		stat_y = viewport->y + 25;
+	else
+		SS_DrawString(left_x, viewport->y + margin,
+			va("%.*s", name_columns, SS_SlotDisplayName(slot)), true, name_scale);
 	qboolean in_vehicle = ps->pmove.pm_type == PM_VEHICLE ||
 		(ps->stats[STAT_LAYOUTS] & LAYOUT_HELICOPTER_PILOT);
 	SCR_DrawHUDStat(left_x, stat_y, in_vehicle ? 0 : ps->stats[STAT_HEALTH_ICON], in_vehicle ? "HULL" : "HP",
@@ -3885,8 +3942,8 @@ SS_DrawViewportHUD(int slot_index)
 		SS_DrawViewportStringAtBottom(viewport, line, 1, false,
 			fminf(scale, (viewport->w - 16 * scale) / (8.0f * strlen(line))));
 	}
-	SCR_DrawObjective(ps, viewport->x, viewport->y + 4, viewport->w, scale);
-	SCR_DrawTeamScores(ps, viewport->x, viewport->y + viewport->h - Q_max(26, (int)(40 * scale)),
+	if (!handheld) SCR_DrawObjective(ps, viewport->x, viewport->y + 4, viewport->w, scale);
+	SCR_DrawTeamScores(ps, viewport->x, viewport->y + viewport->h - (handheld ? 38 : Q_max(26, (int)(40 * scale))),
 		viewport->w, scale);
 
 	if (!inventory_open &&
@@ -3924,7 +3981,7 @@ SS_DrawViewportHUD(int slot_index)
 	{
 		float notify_sec = Cvar_VariableValue("con_notifytime");
 		int notify_ms = (int)((notify_sec > 0.0f ? notify_sec : 3.0f) * 1000.0f);
-		float notify_scale = Q_max(0.75f, Q_min(scale, viewport->w / 320.0f));
+		float notify_scale = handheld ? 1 : Q_max(0.75f, Q_min(scale, viewport->w / 320.0f));
 		int line_step = (int)(10 * notify_scale);
 		int max_cols = Q_max(8, (int)((viewport->w - 16) / (8.0f * notify_scale)));
 		int ny = viewport->y + margin + (int)(14 * name_scale);
@@ -5511,7 +5568,7 @@ SS_DrawCompactSessionMenu(const ss_viewport_t *viewport, ss_local_player_t *slot
 	}
 	if (!SS_IsDeviceConnected(slot->device_index))
 	{
-		SS_DrawCompactString(x, viewport->y + viewport->h - 26, "Reconnect pad", columns, true);
+		SS_DrawCompactString(x, viewport->y + viewport->h - 26, columns >= 13 ? "Reconnect pad" : "Connect pad", columns, true);
 	}
 	else if (slot->menu_cursor != SS_SESSION_ACTION_EXIT)
 	{
@@ -5611,7 +5668,7 @@ SS_DrawSessionOverlay(qboolean showing_winner)
 				SS_DrawCompactString(viewport->x + 9, viewport->y + 8,
 					SS_SlotDisplayName(slot), (viewport->w - 18) / 8, true);
 				SS_DrawCompactString(viewport->x + 9, viewport->y + 20,
-					"RECONNECT PAD", (viewport->w - 18) / 8, false);
+					"RECONNECT PAD", (viewport->w - 12) / 8, false);
 			}
 			continue;
 		}

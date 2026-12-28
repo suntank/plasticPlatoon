@@ -110,16 +110,50 @@ Menu_DrawCompactFrame(const char *title, const char *subtitle)
 	Menu_DrawCompactHeader(title, subtitle);
 }
 
+/* Keep the controls visible while long match rules wrap above them. */
+static int
+Menu_CompactHelp(const char *help, qboolean draw)
+{
+	int columns = Q_clamp((VID_WIDTH - 16) / 8, 1, 80);
+	const char *lines[3];
+	int lengths[3], count = 0;
+	if (!help || !*help) help = "D-PAD: MOVE / CHANGE";
+	while (*help && count < ARRLEN(lines))
+	{
+		int n = Q_min((int)strcspn(help, "\n"), columns);
+		if (count < ARRLEN(lines) - 1 && help[n] && help[n] != '\n')
+		{
+			int split = n;
+			while (split && help[split] != ' ') split--;
+			if (split) n = split;
+		}
+		lines[count] = help;
+		lengths[count++] = n;
+		help += n;
+		while (*help == ' ' || *help == '\n') help++;
+	}
+	int height = 30 + 10 * (count - 1);
+	if (draw)
+	{
+		int y = VID_HEIGHT - height;
+		Draw_Fill(0, y, VID_WIDTH, height, PP_UI_ROW);
+		Draw_Fill(8, y, VID_WIDTH - 16, 1, PP_UI_EDGE);
+		for (int i = 0; i < count; i++)
+		{
+			char line[81];
+			Q_strlcpy(line, lines[i], lengths[i] + 1);
+			Menu_DrawCompactText(8, y + 5 + i * 10, line, columns, true);
+		}
+	}
+	return height;
+}
+
 void
 Menu_DrawCompactFooter(const char *help)
 {
 	extern qboolean japanese_confirm;
-	int top = VID_HEIGHT - 30;
-
-	Draw_Fill(0, top, VID_WIDTH, 30, PP_UI_ROW);
-	Draw_Fill(8, top, VID_WIDTH - 16, 1, PP_UI_EDGE);
-	Menu_DrawCompactText(8, top + 5, help ? help : "D-PAD: MOVE / CHANGE", (VID_WIDTH - 16) / 8, true);
-	Menu_DrawCompactText(8, top + 18, japanese_confirm ? "B: SELECT   A: BACK" : "A: SELECT   B: BACK",
+	Menu_CompactHelp(help, true);
+	Menu_DrawCompactText(8, VID_HEIGHT - 12, japanese_confirm ? "B: SELECT   A: BACK" : "A: SELECT   B: BACK",
 		(VID_WIDTH - 16) / 8, false);
 }
 
@@ -142,13 +176,14 @@ static void
 Menu_DrawCompact(menuframework_s *menu)
 {
 	menucommon_s *focus = Menu_ItemAtCursor(menu);
-	int i, y, bottom = VID_HEIGHT - 34, total = 0, position = 0;
+	int i, y, total = 0, position = 0;
 	int ordinal = 0, choices = 0;
 	int panel_width = VID_WIDTH;
 	int row_width = VID_WIDTH - 20;
 	int columns = (VID_WIDTH - 40) / 8;
 	qboolean full = false;
 	const char *help = focus && focus->statusbar ? focus->statusbar : menu->statusbar;
+	int bottom = VID_HEIGHT - Menu_CompactHelp(help, false) - 4;
 	char value[128], count[24];
 
 	if (menu->compact_panel_width > 0)

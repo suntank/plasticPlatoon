@@ -80,7 +80,11 @@ static usercmd_t frame(void)
     frame_msec = 100;
     cls.nframetime = 0.1f;
     CL_BaseMove(&cmd);
-    CL_UpdateGameBirdLevel(before);
+    qboolean manual_pitch = fabsf(cl.viewangles[PITCH] - before[PITCH]) > 0.0001f;
+    vec3_t before_devices;
+    VectorCopy(cl.viewangles, before_devices);
+    CL_UpdateLadderAim(&cmd, before_devices);
+    CL_UpdateGameBirdLevel(manual_pitch);
     return cmd;
 }
 
@@ -95,6 +99,7 @@ static usercmd_t command_frame(void)
 static void reset(void)
 {
     CL_ClearGameBirdInput();
+    memset(&cl_ladder_aim, 0, sizeof(cl_ladder_aim));
     memset(&cl, 0, sizeof(cl));
     memset(&cls, 0, sizeof(cls));
     memset(&in_ads, 0, sizeof(in_ads));
@@ -537,6 +542,58 @@ static void test_ads_slowdown_and_linear_return(void)
     assert(cl.viewangles[PITCH] == 30);
 }
 
+static void test_ladder_return(void)
+{
+    /* Holding Up past the top should keep moving and level from the climb. */
+    reset();
+    autolevel.value = 1;
+    cl.predicted_pm_flags = PMF_ON_LADDER;
+    cl.viewangles[YAW] = 35;
+    key(IN_GameBirdUpDown, 100);
+    for (int i = 0; i < 6; ++i) frame();
+    assert(cl.viewangles[PITCH] == -60 && !gb_autolevel.active);
+    cl.predicted_pm_flags = PMF_ON_GROUND;
+    assert(frame().forwardmove > 0);
+    assert(fabsf(cl.viewangles[PITCH] + 36) < 0.001f);
+    frame(); frame();
+    assert(cl.viewangles[PITCH] == 0 && cl.viewangles[YAW] == 35);
+    key(IN_GameBirdUpUp, 100);
+
+    /* Let go after looking down. The free crosshair offset is removed
+     * before computing the spring, even with a server pitch offset. */
+    cl.frame.playerstate.pmove.delta_angles[PITCH] = ANGLE2SHORT(15);
+    float delta = SHORT2ANGLE(cl.frame.playerstate.pmove.delta_angles[PITCH]);
+    cl.predicted_pm_flags = PMF_ON_LADDER;
+    frame();
+    cl.viewangles[PITCH] = 40 - delta;
+    cl_ladder_aim.offset[PITCH] = 10;
+    cl.predicted_pm_flags = 0;
+    frame();
+    assert(fabsf(cl.viewangles[PITCH] + delta - 18) < 0.001f);
+    frame(); frame();
+    assert(fabsf(cl.viewangles[PITCH] + delta) < 0.001f);
+
+    /* A fresh look command on the exit frame wins over auto-centering. */
+    reset();
+    autolevel.value = 1;
+    cl.predicted_pm_flags = PMF_ON_LADDER;
+    cl.viewangles[PITCH] = 30;
+    frame();
+    cl.predicted_pm_flags = 0;
+    key(IN_LookdownDown, 141); frame();
+    key(IN_LookdownUp, 141);
+    assert(!gb_autolevel.active && cl.viewangles[PITCH] > 30);
+
+    reset();
+    cl.predicted_pm_flags = PMF_ON_LADDER;
+    cl.viewangles[PITCH] = -30;
+    frame();
+    cl.predicted_pm_flags = 0;
+    frame(); frame(); frame();
+    assert(cl.viewangles[PITCH] == -30);
+    puts("Ladder exit: climb, free aim, manual override and disabled auto-level passed");
+}
+
 /* Same input, same on-screen distance: scale x magnification == multiplier. */
 static void test_zoom_look_scale(void)
 {
@@ -655,6 +712,7 @@ int main(void)
     test_held_direction_and_reset();
     test_death_and_keyboard();
     test_ads_slowdown_and_linear_return();
+    test_ladder_return();
     puts("Game Bird movement, ADS inversion, modifier Use, throwable chord, crouch, jump and reset passed");
     return 0;
 }

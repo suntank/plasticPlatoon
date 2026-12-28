@@ -137,6 +137,24 @@ and its count appear in the upper right, with health, armor, and ammo along
 the bottom. On a full-size controller, click the right stick to cycle
 throwables. On a keyboard, use **H** to cycle and **G** to throw.
 
+On the 240×240 display, tied winners appear on separate lines below the
+salute. Match awards fill the screen with six rows. Your awards have a
+gold stripe. For a tie, `Olive +2 (7)` means Olive and two other players
+shared the award with a result of 7. The bottom line shows your sprue
+balance and how much you earned.
+
+Match objectives wrap below the counters and team scores. Fuel has its own
+line, and the scoreboard shows team totals once. The shop scrolls through
+groups of tabs when a ruleset enables more than four. In small split-screen
+views, each player sees the selected item and price in place of the full
+shop list. Moving up or down changes the item. Awards stay in each player's
+view so the highlights and sprue balances remain personal.
+
+Run `sh tests/screen_image/run_gamebird_hud_tests.sh` to check text size,
+spacing and viewport bounds. For menu screenshots, run
+`python3 tests/menus/smoke_menus.py --size 240x240` and inspect the match
+setup and co-op help lines above the controls.
+
 ## Aiming and weapon update
 
 While zoomed, look speed for mouse, sticks, gyro and digital controls follows
@@ -152,10 +170,13 @@ while the scope is up the weapon keys (mouse wheel, d-pad) switch between the
 two instead of switching weapons, in toggle and in hold mode alike;
 `cl_scope_wheel 0` turns that off. The scope shows as a circle with black around it, closing in like
 an iris as the zoom comes on; `cl_scope_size` (30-100, default 65) is its share of the screen's shorter
-side, the largest that stays clear of the HUD. The handheld profile enables
-`cl_gamebird_autolevel 1`: releasing ADS linearly returns pitch to level over
-`cl_gamebird_autolevel_time 0.25` seconds. New pitch input, re-aiming, a menu,
-death or a level transition cancels that return.
+side, the largest that stays clear of the HUD.
+
+With `cl_gamebird_autolevel 1`, releasing ADS or leaving a ladder returns the
+view to level over `cl_gamebird_autolevel_time 0.25` seconds. If you keep aiming
+as you leave the ladder, the return waits until you release aim. New pitch
+input, re-aiming, grabbing a ladder, a menu, death or a level transition
+cancels the return.
 
 `cl_aimassist 1` enables controller assistance against visible, living hostile
 monsters in single-player and co-op, and against opposing players and bots in
