@@ -35,3 +35,13 @@ game/assets build. These do not substitute for in-game listening: balance,
 readability, rapid menu navigation, and sustained-loop perception should be tried
 on target hardware. Audition source files are not loaded by the runtime; only
 baseq2/sound replacements are packaged.
+
+## Incoming mortar warning
+
+The mortar and Air Support share `sound/weapons/mortar_whistle.wav`.
+The source `sources/mortar/mortar-fall.wav` is a Sound-generated whistle
+mixed with filtered noise for the air rush. To rebuild the game WAV, remove
+the first 7,200 frames, then apply a linear fade to the first 480 remaining
+samples (sample i becomes round(sample × i / 479), starting at zero).
+Keep mono PCM16 at 48 kHz. The remaining 62,400 frames match the 1.3 seconds
+from warning to impact in `src/game/g_weapon.c`. The explosion plays separately.

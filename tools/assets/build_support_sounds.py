@@ -54,7 +54,6 @@ SOUNDS = {
     'weapons/hyprbd1a.wav': ('tone_down', .30, 980, 'Toy energy weapon spin down'),
     'weapons/hyprbl1a.wav': ('energy', 1.0, 300, 'Toy energy weapon operating loop'),
     'weapons/hyprbu1a.wav': ('tone', .28, 420, 'Toy energy weapon spin up'),
-    'weapons/mortar_whistle.wav': ('whistle', 1.3, 1700, 'Incoming mortar shell: holds its pitch, then dives toward impact'),
     'weapons/pp_shotgun_pump.wav': ('pump', .78, 255, 'Player pump shotgun rear stroke and forward latch'),
     'weapons/tesla.wav': ('energy', 1.0, 180, 'Toy electrical beam loop'),
 }
@@ -148,14 +147,6 @@ def synthesize(name, spec):
             signal = .12 * periodic * (.8 + .2*math.sin(2*math.pi*5*t))
         elif kind == 'energy':
             signal = .20 * periodic + .08 * math.sin(2*math.pi*2*frequency*t)
-        elif kind == 'whistle':
-            # Doppler swoop: the pitch holds, then falls to 6/17 of it in the
-            # last third (f = f0 - (f0 - f1) u^3, phase integrated in closed form).
-            # Fades in, swells as the shell nears, and is cut at impact.
-            drop = frequency * 11 / 17
-            phase = 2*math.pi*(frequency*t - drop*duration*u**4/4)
-            swell = min(1.0, t/.12) * (.35 + .65*u**1.5)
-            signal = 1.9 * swell * (.30*(math.sin(phase) + .12*math.sin(2*phase)) + .21*filtered)
         elif kind == 'klaxon':
             # Smoothly modulate between two pitches with a periodic FM phase.
             signal = .24 * math.sin(2*math.pi*frequency*t + 45*math.sin(2*math.pi*2*t))
