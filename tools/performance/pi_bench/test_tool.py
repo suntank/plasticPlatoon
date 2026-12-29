@@ -74,6 +74,36 @@ class ToolTests(unittest.TestCase):
             subprocess.run([str(HERE/'pp-bench'),'--runtime',str(ASSETS),'--map-file',str(edited),'--mode','dm','--quality','normal','--export-scene',str(out)],check=True,stdout=subprocess.DEVNULL)
             self.assertEqual(json.loads(out.read_text())[0]['map'],'my_experiment')
 
+    def test_report_rejects_changed_frame_sum_without_device_capture(self):
+        # A deliberately tiny synthetic unit fixture, never a performance result.
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            folder = target / 'fixture'
+            perf = folder / 'saves/baseq2/perf'
+            perf.mkdir(parents=True)
+            phase = dict(label='spawn', seconds=1, assertions={'fixture': True},
+                         matched_scene_qualification={'passed': True}, effective_settings={})
+            session = dict(label='fixture', comparison={'quality': 'unit'}, phases=[phase])
+            meta = dict(sessions=[session], package_hashes={}, runtime_hashes={},
+                        package_hashes_unchanged=True, save_hashes_unchanged=True,
+                        runtime_hashes_unchanged=True, assets_maps_visibility_unchanged=True,
+                        shell_restored=True)
+            (target / 'metadata.json').write_text(json.dumps(meta))
+            (folder / 'spawn-telemetry.json').write_text('[]')
+            frames = perf / 'spawn-frames.csv'
+            frames.write_text('frame,frame_ms,views,draws,world_triangles,model_triangles\n'
+                              '1,40,4,10,40,20\n')
+            (perf / 'spawn-views.csv').write_text(
+                'frame,slot,renderer_serial,renderer_counters,draws,world_triangles,model_triangles\n' +
+                ''.join(f'1,{i},{i+1},1,{i+1},10,5\n' for i in range(4)))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertTrue(TOOL['report'](target, {'map': 'unit_fixture'}))
+                self.assertEqual(json.loads((target / 'report.json').read_text())['rows'][0]['fps'], 25)
+                frames.write_text(frames.read_text().replace('4,10,40', '4,11,40'))
+                self.assertFalse(TOOL['report'](target, {'map': 'unit_fixture'}))
+
+    @unittest.skipUnless((RAW / 'metadata.json').is_file(),
+                         'Historical Pi capture is external to the source checkout')
     def test_historical_metrics_and_tampered_counter_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             target=Path(tmp);meta=json.loads((RAW/'metadata.json').read_text())

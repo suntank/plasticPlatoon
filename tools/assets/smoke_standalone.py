@@ -249,7 +249,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--release', type=Path, default=ROOT / 'release')
     parser.add_argument('--renderer', action='append', choices=('gl3', 'gl1', 'soft'), help='repeatable; default gl3')
-    parser.add_argument('--map', action='append', dest='maps', help='repeatable; default all ten project maps')
+    parser.add_argument('--map', action='append', dest='maps', help='repeatable; default all seven demo maps')
     parser.add_argument('--frames', type=int, default=30)
     parser.add_argument('--timeout', type=float, default=90, help='seconds per map')
     parser.add_argument('--output-dir', type=Path, help='retain report, logs, CSVs and screenshots here; otherwise retain report/logs/CSVs in a new /tmp directory')

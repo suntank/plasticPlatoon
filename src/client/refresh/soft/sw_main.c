@@ -2689,6 +2689,9 @@ R_ScreenShot_f(void)
 	int x, y;
 	byte *buffer = malloc(vid_buffer_width * vid_buffer_height * 3);
 	const unsigned char *palette = sw_state.currentpalette;
+	/* RE_FlushFrame switches vid_buffer to the next drawing surface.
+	 * Palette changes can clear that surface before the next frame. */
+	const pixel_t *presented = swap_frames[(swap_current & 1) ^ 1];
 
 	if (!buffer)
 	{
@@ -2701,9 +2704,9 @@ R_ScreenShot_f(void)
 	{
 		for (y = 0; y < vid_buffer_height; y ++) {
 			int buffer_pos = y * vid_buffer_width + x;
-			buffer[buffer_pos * 3 + 0] = palette[vid_buffer[buffer_pos] * 4 + 2]; // red
-			buffer[buffer_pos * 3 + 1] = palette[vid_buffer[buffer_pos] * 4 + 1]; // green
-			buffer[buffer_pos * 3 + 2] = palette[vid_buffer[buffer_pos] * 4 + 0]; // blue
+			buffer[buffer_pos * 3 + 0] = palette[presented[buffer_pos] * 4 + 2]; // red
+			buffer[buffer_pos * 3 + 1] = palette[presented[buffer_pos] * 4 + 1]; // green
+			buffer[buffer_pos * 3 + 2] = palette[presented[buffer_pos] * 4 + 0]; // blue
 		}
 	}
 

@@ -10,7 +10,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 # The visible front/inside barrel rim uses the same identities in every pose.
-RIM = (144, 145, 146, 147, 148, 149, 156, 157, 158, 159, 160, 161)
+RIM = (20, 21, 22, 23, 24, 25, 32, 33, 34, 35, 36, 37)
 # soldier_fire1/2/3/4/6/7/8 callbacks, indexed from soldier.h animation frames.
 # Flash 5 has no callback in this game and retains its legacy table value.
 FIRE_POSES = ((1, 'attak103', 2), (2, 'attak205', 16),
@@ -51,6 +51,12 @@ class EnemyShotgunMuzzleTests(unittest.TestCase):
                       (line.split() for line in subprocess.check_output(
                           [str(executable)], text=True).splitlines())}
         raw = (ROOT/'baseq2/models/monsters/soldier/tall/weapon_shotgun.md2').read_bytes()
+        # In the level firing pose the complete forward ring is the
+        # furthest X plane. Check the vertex identities against the export.
+        header = struct.unpack_from('<17i', raw)
+        vertices = header[14] + 2 * header[4] + 40
+        xs = raw[vertices:vertices + header[6] * 4:4]
+        self.assertEqual(tuple(i for i, x in enumerate(xs) if x == max(xs)), RIM)
         frames = (ROOT/'src/game/monster/soldier/soldier.h').read_text()
         for flash, name, frame in FIRE_POSES:
             with self.subTest(flash=flash, pose=name):

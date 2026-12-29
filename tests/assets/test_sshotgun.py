@@ -37,7 +37,17 @@ class DoubleBarrelTests(unittest.TestCase):
         for path, raw in self.assets.items():
             with self.subTest(path=path):
                 self.assertEqual((ROOT / 'baseq2' / path).read_bytes(), raw)
-        self.assertEqual(json.loads(builder.MANIFEST.read_text()), self.manifest)
+        # Only derived geometric measurements can vary with floating-point math.
+        # Retain exact equality for the inventory, hashes and every other field.
+        saved = json.loads(builder.MANIFEST.read_text())
+        for old, current in zip(saved['models'], self.manifest['models']):
+            for key in ('max_vertex_quantization_error',):
+                if key in old.get('validation', {}):
+                    expected = old['validation'][key]
+                    actual = current['validation'][key]
+                    np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-12, equal_nan=False)
+                    old['validation'][key] = actual
+        self.assertEqual(saved, self.manifest)
         self.assertEqual(builder.ADS_HEADER.read_bytes(), self.header)
         inventory = {entry['path']: entry for entry in self.manifest['files']}
         self.assertEqual(set(inventory), set(self.assets))

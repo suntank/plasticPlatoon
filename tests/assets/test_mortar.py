@@ -76,7 +76,17 @@ class MortarTests(unittest.TestCase):
                 self.assertEqual((ROOT / 'baseq2' / path).read_bytes(), raw)
                 self.assertEqual(inventory[path]['bytes'], len(raw))
                 self.assertEqual(inventory[path]['sha256'], builder.sha(raw))
-        self.assertEqual(json.loads(builder.MANIFEST.read_text()), self.manifest)
+        # Only derived geometric measurements can vary with floating-point math.
+        # Retain exact equality for the inventory, hashes and every other field.
+        saved = json.loads(builder.MANIFEST.read_text())
+        for old, current in zip(saved['models'], self.manifest['models']):
+            for key in ('rear_sight', 'front_sight'):
+                if key in old.get('anchors_frame0', {}):
+                    expected = old['anchors_frame0'][key]
+                    actual = current['anchors_frame0'][key]
+                    np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-12, equal_nan=False)
+                    old['anchors_frame0'][key] = actual
+        self.assertEqual(saved, self.manifest)
         self.assertEqual(builder.ADS_HEADER.read_bytes(), self.header)
         for name, digest in self.manifest['dependencies_sha256'].items():
             self.assertEqual(builder.sha((ROOT / 'tools/assets' / name).read_bytes()), digest)
