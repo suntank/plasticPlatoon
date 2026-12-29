@@ -1,5 +1,19 @@
 # Plastic Platoon
 
+## Download the demo
+
+Play through barracks training and three campaign missions, or try Sandbox, Tile Tide and Toy Room in multiplayer. No Quake II installation is required.
+
+| Platform | Demo 0.1 download | After extracting the whole archive |
+| --- | --- | --- |
+| Windows x64 | [Download ZIP](https://github.com/suntank/plasticPlatoon/releases/download/demo-0.1/plastic-platoon-demo-0.1-windows-x86_64.zip) | Open `play-pc.bat`. |
+| Linux x64 | [Download tar.gz](https://github.com/suntank/plasticPlatoon/releases/download/demo-0.1/plastic-platoon-demo-0.1-linux-x86_64.tar.gz) | Run `./play-pc.sh`. Requires glibc 2.38+ and SDL2. |
+| Mac with Apple Silicon, macOS 26+ | [Download tar.gz](https://github.com/suntank/plasticPlatoon/releases/download/demo-0.1/plastic-platoon-demo-0.1-macos-arm64.tar.gz) | Run `./play-pc.sh` in Terminal. The build is not notarized. |
+
+[Setup and known issues](https://github.com/suntank/plasticPlatoon/releases/tag/demo-0.1) · [SHA-256 checksums](https://github.com/suntank/plasticPlatoon/releases/download/demo-0.1/SHA256SUMS) · [Demo source code](https://github.com/suntank/plasticPlatoon/releases/download/demo-0.1/plastic-platoon-demo-0.1-source.tar.gz) · [All releases](https://github.com/suntank/plasticPlatoon/releases)
+
+## About Plastic Platoon
+
 Plastic Platoon is a toy-soldier total conversion built on Yamagi Quake II.
 The source includes the client, game module, custom soldiers and weapons,
 driveable tanks and jeeps, an attack helicopter, a giant ant and spider,
