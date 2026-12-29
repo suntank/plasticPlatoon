@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 
 from build_endline import BASE, ROOT
 from generate_sandkeep_materials import write_wal
-from generate_switchyard import box, convex, entity
+from brush_geometry import box, convex, entity
 from platoon_palette import load_palette
 
 MAP = ROOT / 'maps/source/pp_tile_tide.map'

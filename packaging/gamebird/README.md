@@ -86,7 +86,7 @@ optional and was disabled because its development headers are absent; audio
 uses the engine's SDL backend.
 
 Copy `quake2`, `ref_gl1.so`, and `ref_gles1.so` to the package root. Copy
-`game.so`, `plastic-platoon.pk3`, its manifest, every `operation-*.pk3`,
+`game.so`, `plastic-platoon.pk3`, its manifest, the six approved mission packs,
 `gamebird.cfg`, and tuning data to `baseq2/`. Stock Quake II PAKs are not needed.
 Do not copy an x86 game module, old `config.cfg`, or another
 installation's saves. Keep `launch.sh` executable.
@@ -653,12 +653,11 @@ major faults. Observed low-detail full-display results are:
 | Sandstorm roof, four guns | 21.98 | 24.07 | 51.39 → 47.94 ms |
 | Endline bridge, four guns | 12.77 | 12.91 | 84.59 → 84.61 ms |
 | Sandbox2, turning/firing | 20.03 | 20.19 | 90.54 → 85.18 ms |
-| Temple, turning/firing | 35.83 | 35.90 | 29.29 → 29.31 ms |
 
 Sandbox2's fixed view remains about 11 FPS. These are one live pair per scene,
 with changing AI/projectile work; they are not isolated causal estimates or
 full-mission guarantees. Invulnerability adds a visible player-shell pass.
-Temple is the strongest tested four-player arena. Sandstorm improves in the
+Sandstorm improves in the
 low-detail combat scene, while Endline and item-heavy Sandbox still have large
 remaining costs.
 

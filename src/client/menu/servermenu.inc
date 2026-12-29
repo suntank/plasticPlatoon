@@ -501,7 +501,6 @@ SM_MapTitle(const char *map)
 	for (int i = 0; i < ARRLEN(playlist_maps); i++)
 		if (!Q_stricmp(playlist_maps[i].map, map))
 			return playlist_maps[i].title;
-	if (!Q_stricmp(map, "pp_sandbox1")) return "Sandbox (classic)";
 	return map;
 }
 

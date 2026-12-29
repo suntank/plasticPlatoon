@@ -1074,7 +1074,7 @@ static void test_deathmatch_rewards(void)
     DM_RecordPickup(second, DM_AMMO, 1); /* Ties pay both players. */
     G_Spawn()->classname = "info_player_intermission";
     edict_t *exit = G_Spawn();
-    exit->map = "pp_switchyard";
+    exit->map = "pp_tile_tide";
     BeginIntermission(exit);
     BeginIntermission(exit);
     assert(level.intermission_state == INTERMISSION_DM_AWARDS);
@@ -1638,7 +1638,7 @@ static void test_respawn_shop(void)
     QM_Shortcut(player, "open");
     G_Spawn()->classname = "info_player_intermission";
     edict_t *exit = G_Spawn();
-    exit->map = "pp_switchyard";
+    exit->map = "pp_tile_tide";
     BeginIntermission(exit);
     assert(!client->respawn_shop && strstr(layouts[1], "MATCH AWARDS"));
     level.time += DM_AWARDS_DURATION;
@@ -1675,7 +1675,7 @@ static void test_deathmatch_bot_shop(void)
     wallet->sprues = 450; /* Slot 1 targets Grappling Hook and Mounted first. */
     G_Spawn()->classname = "info_player_intermission";
     edict_t *exit = G_Spawn();
-    exit->map = "pp_switchyard";
+    exit->map = "pp_tile_tide";
     BeginIntermission(exit);
     assert(!kit->perks && !kit->ultimate && wallet->sprues == 450);
     layouts[2][0] = 0;

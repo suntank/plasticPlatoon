@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "config_sha256": "82a147e6d0bd1afca2876ea86c2aab9ef19a9676020f6079e6e5acb949c35de6",
+  "config_sha256": "1a83cd5de0b4eeb30d65ee5a4a173c62266fd810905852465105b9e96140d9b9",
   "archives": [
     {
-      "path": "baseq2/operation-ant-test.pk3",
+      "path": "tests/fixtures/maps/operation-ant-test.pk3",
       "sha256": "c1a9f977ea87093d036ddb26b48006a4860b8dd3206084227a600b6eb6be1547",
       "bytes": 907118,
       "untouched_members": 30,
@@ -15,7 +15,7 @@
       }
     },
     {
-      "path": "baseq2/operation-spider-test.pk3",
+      "path": "tests/fixtures/maps/operation-spider-test.pk3",
       "sha256": "4b2eb486b1cfa2c93cbc6f0acc75a25a0e6b244826f64f890c86ca2bb9d42693",
       "bytes": 887797,
       "untouched_members": 30,

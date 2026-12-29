@@ -4,6 +4,7 @@
 import argparse
 from pathlib import Path
 import hashlib
+import json
 import os
 import platform
 import re
@@ -13,6 +14,7 @@ import tarfile
 import tempfile
 
 from build_overlay import ROOT
+from demo_maps import MISSIONS, OVERLAY_MAP, verify_demo, verify_pack
 
 
 def export_source(destination, extra_files):
@@ -24,7 +26,18 @@ def export_source(destination, extra_files):
             raise ValueError(f'Expected a source file relative to the repository: {extra}')
         files.add(path.as_posix())
 
+    levels = {OVERLAY_MAP, *MISSIONS.values()}
     for name in sorted(files):
+        if name.startswith(('tests/fixtures/maps/', 'maps/fixtures/', 'tools/assets/review/pp_model_gallery.map')):
+            continue
+        path = Path(name)
+        if (path.suffix.lower() in {'.map', '.bsp'} or (path.suffix.lower() == '.ent' and path.parts[0] == 'baseq2')) and not name.startswith('maps/prefabs/'):
+            if path.stem.split('@')[0] not in levels:
+                raise ValueError(f'Unexpected demo source level: {name}')
+        if name.startswith('baseq2/') and path.suffix.lower() in {'.pk3', '.pak', '.zip'}:
+            if name != f'baseq2/{path.name}' or path.name not in MISSIONS:
+                raise ValueError(f'Unexpected demo source archive: {name}')
+            verify_pack(ROOT / path, MISSIONS[path.name])
         original = ROOT / name
         if not original.exists() and not original.is_symlink():
             continue  # Apply deletions in the working tree.
@@ -33,6 +46,14 @@ def export_source(destination, extra_files):
         copy = destination / name
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(original, copy)
+
+    # Only Garden ships a managed dropship. Keep its immutable member hashes
+    # and exclude the two regression-only maps from the exported build recipe.
+    recipe = destination / 'tools/assets/dropship-overlays.json'
+    config = json.loads(recipe.read_text())
+    config['archives'] = [item for item in config['archives']
+                          if not item['path'].startswith('tests/fixtures/maps/')]
+    recipe.write_text(json.dumps(config, indent=2) + '\n')
 
 
 def archive_tree(output, path, archive_name):
@@ -90,6 +111,7 @@ def main():
         subprocess.run(['make', f'-j{args.jobs}', 'QUIET=1', 'WITH_SDL3=no', 'all'],
                        cwd=source, check=True)
         release = source / 'release'
+        verify_demo(release / 'baseq2')
         local_files = {'config.cfg', 'autoexec.cfg', 'yq2.cfg', 'save', 'scrnshot', 'console_history.txt'}
         for path in release.rglob('*'):
             if (path.is_symlink() or path.name.lower() in local_files

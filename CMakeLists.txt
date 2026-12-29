@@ -907,25 +907,14 @@ add_custom_target(project_assets ALL
 	COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/assets/verify_barrels_runtime.py"
 	COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/assets/verify_boss_helicopter_runtime.py"
 	COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/assets/verify_body_parts_runtime.py"
-	COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/assets/build_body_parts_overlays.py"
-	COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/assets/build_body_parts_overlays.py" --verify
 	COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/assets/verify_projectiles_runtime.py"
 	COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/assets/verify_dropship_runtime.py"
 	COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/assets/verify_soldier_body_test.py"
 	COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/assets/build_color_variants.py"
 	COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/assets/build_pickup_lods.py" --verify
-	COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/assets/build_projectile_overlays.py"
-	COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/assets/build_vehicle_overlays.py" --verify
-	COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/assets/build_health_overlays.py"
 	COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/assets/build_dropship_overlays.py"
 	COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/assets/build_overlay.py"
 		--output "${Project-Assets-Directory}/plastic-platoon.pk3" --platform "${Project-Launcher-Platform}"
-	COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-		"${CMAKE_CURRENT_SOURCE_DIR}/baseq2/operation-heavy-test.pk3"
-		"${CMAKE_CURRENT_SOURCE_DIR}/baseq2/operation-rocket-test.pk3"
-		"${CMAKE_CURRENT_SOURCE_DIR}/baseq2/operation-tank-test.pk3"
-		"${CMAKE_CURRENT_SOURCE_DIR}/baseq2/operation-helicopter-test.pk3"
-		"${Project-Assets-Directory}/"
 	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
 	COMMENT "Package Plastic Platoon runtime assets"
 	VERBATIM

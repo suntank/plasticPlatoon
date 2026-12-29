@@ -249,7 +249,7 @@ def provenance_report(root):
                       + 'This audit does not independently certify ownership or redistribution rights.'}
 
 
-def audit(data_dir, root=ROOT, maps=('pp_sandbox_coop1',)):
+def audit(data_dir, root=ROOT, maps=('pp_sandbox2',)):
     data_dir = Path(data_dir).resolve()
     root = Path(root).resolve()
     assets, archives, errors = inventory(data_dir)
@@ -315,13 +315,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data', type=Path, default=ROOT / 'release/baseq2', help='exact runtime data directory to audit')
     parser.add_argument('--root', type=Path, default=ROOT, help='repository for source-call and development-file inventory')
-    parser.add_argument('--map', action='append', dest='maps', help='expected launch map; repeatable (default: pp_sandbox_coop1)')
+    parser.add_argument('--map', action='append', dest='maps', help='expected launch map; repeatable (default: pp_sandbox2)')
     parser.add_argument('--output', type=Path, help='save JSON; otherwise print JSON to stdout')
     parser.add_argument('--strict', action='store_true', help='exit 1 for missing dependencies, invalid archives/models, conflicting providers, or stock review markers; does not certify rights')
     args = parser.parse_args()
     if not args.data.is_dir():
         parser.error(f'data directory does not exist: {args.data}')
-    result = audit(args.data, args.root, tuple(args.maps or ('pp_sandbox_coop1',)))
+    result = audit(args.data, args.root, tuple(args.maps or ('pp_sandbox2',)))
     output = json.dumps(result, indent=2) + '\n'
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

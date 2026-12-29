@@ -19,7 +19,7 @@ import toy_room_visibility
 import toy_room_walls
 from build_endline import BASE, ROOT
 from generate_endline_materials import write_wal
-from generate_switchyard import box, convex, entity
+from brush_geometry import box, convex, entity
 
 MAP = ROOT / 'maps/source/pp_toy_room.map'
 PAINT = {

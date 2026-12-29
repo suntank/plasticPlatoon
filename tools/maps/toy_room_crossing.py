@@ -6,7 +6,7 @@ import wave
 
 from PIL import Image, ImageDraw
 
-from generate_switchyard import box, entity
+from brush_geometry import box, entity
 
 BELL = 'toyroom/crossing.wav'
 

@@ -16,7 +16,7 @@ import tempfile
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
-MAP = 'pp_sandbox_coop1'
+MAP = 'pp_sandbox2'
 NOTES = ('hud;offset', 'clip%wall')
 
 

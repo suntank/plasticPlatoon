@@ -56,6 +56,12 @@ jobs:
         python3 -m unittest discover -s tests/performance -p 'test_*.py' -v
         python3 tests/savegame/test_function_tables.py
         TEST_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" sh tests/savegame/run_tests.sh
+        python3 tools/assets/build_body_parts_overlays.py --verify
+        python3 tools/assets/build_projectile_overlays.py --verify
+        python3 tools/assets/build_vehicle_overlays.py --verify
+        python3 tools/assets/build_health_overlays.py --verify
+        python3 tests/assets/test_demo_maps.py
+        python3 tools/assets/build_overlay.py --verify
         python3 tests/assets/test_insect_sounds.py
         python3 -m unittest tests/assets/test_color_variants.py tests/assets/test_soldier_height.py
         sh tests/input/run_gamebird_tests.sh

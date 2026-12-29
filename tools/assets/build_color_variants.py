@@ -266,7 +266,7 @@ def archive_coverage(models):
     """Check canonical color sources and the skins of fixed-appearance enemies."""
     available = {entry['model']: entry for entry in models if entry['role'] == 'enemy'}
     coverage = []
-    for path in sorted(BASE.glob('operation-*.pk3')):
+    for path in sorted([*BASE.glob('operation-*.pk3'), *(ROOT / 'tests/fixtures/maps').glob('operation-*.pk3')], key=lambda p: p.name):
         entries = []
         with zipfile.ZipFile(path) as archive:
             members = set(archive.namelist())

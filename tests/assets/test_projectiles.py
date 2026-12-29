@@ -190,7 +190,7 @@ class ProjectileTests(unittest.TestCase):
         # an operation cannot quietly shadow the model with older geometry.
         build_projectile_overlays.verify(ROOT)
         for name in ('operation-tank-test.pk3', 'operation-helicopter-test.pk3'):
-            with self.subTest(archive=name), zipfile.ZipFile(ROOT / 'baseq2' / name) as archive:
+            with self.subTest(archive=name), zipfile.ZipFile(ROOT / 'tests/fixtures/maps' / name) as archive:
                 for path in ('models/objects/rocket/tris.md2', 'models/objects/rocket/skin.png'):
                     self.assertEqual(archive.read(path), self.assets[path])
                 legacy = 'models/items/ammo/rockets/medium/skin.png'

@@ -11,7 +11,7 @@ from generate_build_prefabs import prism
 from generate_garage_prefabs import finish, slab
 from generate_pantry_prefabs import translated_package, wrap
 from generate_sandkeep_materials import write_wal
-from generate_switchyard import face
+from brush_geometry import face
 from platoon_palette import load_palette
 from verify_sandkeep import parse_entities
 

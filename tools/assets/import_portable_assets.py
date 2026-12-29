@@ -98,7 +98,7 @@ def import_assets(user):
     # Stock Quake II maps/textures remain in the user's original PAKs.
     release = ROOT / 'release/baseq2'
     textures = set()
-    for name in ('pp_sandbox1', 'pp_sandbox2', 'pp_sandbox_coop1'):
+    for name in ('pp_sandbox2',):
         data = (release / 'maps' / (name + '.bsp')).read_bytes()
         if data[:4] != b'IBSP' or struct.unpack_from('<i', data, 4)[0] != 38:
             raise ValueError(f'unsupported sandbox BSP: {name}')

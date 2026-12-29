@@ -11,7 +11,7 @@ from generate_bathroom import BASE, disc, material, rim, rounded_rectangle
 from generate_bath_prefabs import (HEADER, bevel, block, bottle_shape, cloth_surface, loft, straight_oval)
 from generate_build_prefabs import prism
 from generate_sandkeep_materials import write_wal
-from generate_switchyard import box
+from brush_geometry import box
 from platoon_palette import load_palette
 
 CARDBOARD = 'garage_kraft'

@@ -15,7 +15,7 @@ RELEASE = Path(__file__).resolve().parents[2] / "release"
 
 def stage(path, *programs):
     for name in (*programs, "baseq2/game.so", "baseq2/plastic-platoon.pk3",
-                 "baseq2/operation-switchyard.pk3", "baseq2/tuning/default.json"):
+                 "baseq2/operation-tile-tide.pk3", "baseq2/tuning/default.json"):
         dest = path / name
         dest.parent.mkdir(exist_ok=True, parents=True)
         if name.endswith("pk3"):
@@ -86,7 +86,7 @@ def check(tmp):
             host = stack.enter_context(launch(server, "q2ded", ports[index],
                 "+set", "maxclients", "4", "+set", "deathmatch", "1",
                 "+set", "sv_ruleset", "league", "+set", "sv_progression_path", str(storage),
-                "+map", "pp_switchyard"))
+                "+map", "pp_tile_tide"))
             wait(host, server, "Progression group:")
             hosts.append((host, server))
 
@@ -110,7 +110,7 @@ def check(tmp):
         print("Rejoined with a new name across two dedicated servers. Shared wallet and grants OK.")
         with launch(client, "quake2", ports[2], *visuals, "+set", "deathmatch", "1",
                     "+set", "maxclients", "4", "+set", "sv_ruleset", "standard",
-                    "+set", "name", "LocalSeat", "+map", "pp_switchyard") as pc:
+                    "+set", "name", "LocalSeat", "+map", "pp_tile_tide") as pc:
             wait(pc, client, "Progress group main.")
             local = client / "baseq2/progression/main/local1.json"
             assert json.loads(local.read_text())["name"] == "LocalSeat"

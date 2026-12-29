@@ -302,7 +302,7 @@ class HealthTests(unittest.TestCase):
         # The receipt authenticates all55 unmanaged members, including the
         # edited map/BSP and compatibility medkit atlas, before any sync.
         build_health_overlays.verify(ROOT)
-        with zipfile.ZipFile(ROOT / 'baseq2/operation-sandstorm-preview.pk3') as archive:
+        with zipfile.ZipFile(ROOT / 'tests/fixtures/maps/operation-sandstorm-preview.pk3') as archive:
             for path in ('models/items/adrenal/tris.md2', 'models/items/adrenal/skin.png'):
                 self.assertEqual(archive.read(path), self.assets[path])
             path = 'models/items/healing/large/skin.png'

@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import sys
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 
@@ -37,8 +38,11 @@ def build(stage, sdk, sdl, loader, key):
     base = ANDROID.parent / "release/baseq2"
     source = ANDROID.parent / "baseq2"
     data = [base / "plastic-platoon.pk3", base / "tuning/default.json"]
-    for pattern in ("operation-*.pk3", "music/*.ogg"):
-        data.extend(base / path.relative_to(source) for path in sorted(source.glob(pattern)))
+    sys.path.insert(0, str(ANDROID.parent / "tools/assets"))
+    from demo_maps import MISSIONS, verify_demo
+    verify_demo(base)
+    data.extend(base / name for name in MISSIONS)
+    data.extend(base / path.relative_to(source) for path in sorted(source.glob("music/*.ogg")))
     for path in data:
         if not path.is_file():
             raise SystemExit(f"Missing {path}. Run make assets first.")

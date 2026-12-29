@@ -7,8 +7,6 @@ Included work:
 
 - Authored M16 and long beveled pistol replacements, molded hands, actual-model
   ADS, actor/pickup variants, asset generators and geometry/contact checks.
-- Temple and Switchyard levels, sources, compiled packages, launch configs,
-  menu entries, documentation, builders and collision/route verification.
 - Endline and Sandstorm source/preview revisions and route/camera tooling.
 - Compact/scrolling menus, GL1 world/inline batching, alias color caches,
   lightmap optimizations, pickup LODs and per-view draw profiling.
@@ -16,8 +14,8 @@ Included work:
   capture/analysis scripts and Game Bird documentation.
 
 Validation passed: full engine build; asset unit suite; renderer regression
-scripts; benchmark-tool tests; 240x240 runtime menu smoke test; Temple,
-Switchyard and Endline verification. Authored weapon aiming/firing was also
+scripts; benchmark-tool tests; 240x240 runtime menu smoke test.
+Endline verification also passed. Authored weapon aiming/firing was also
 checked in single-view and mixed four-player captures during implementation.
 The merged asset package is regenerated to include main's newer support audio.
 

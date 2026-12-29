@@ -15,8 +15,8 @@ import build_health_overlays as health
 
 OWNED = list(dropship.MANAGED_MEMBERS)
 HEALTH = list(dropship.PEER_MEMBERS['health'])
-ENDLINE = 'baseq2/operation-endline.pk3'
-SANDSTORM = 'baseq2/operation-sandstorm-preview.pk3'
+ENDLINE = 'tests/fixtures/maps/operation-endline.pk3'
+SANDSTORM = 'tests/fixtures/maps/operation-sandstorm-preview.pk3'
 
 
 def write_zip(path, entries):
@@ -34,6 +34,7 @@ class DropshipOverlayTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(prefix='pp-dropship-overlay-test-')
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+        (self.root / 'tests/fixtures/maps').mkdir(parents=True)
         (self.root / 'baseq2').mkdir()
         (self.root / 'tools/assets').mkdir(parents=True)
         self.manifests = {}

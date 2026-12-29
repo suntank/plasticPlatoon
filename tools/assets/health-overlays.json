@@ -10,7 +10,7 @@
   ],
   "archives": [
     {
-      "path": "baseq2/operation-sandstorm-preview.pk3",
+      "path": "tests/fixtures/maps/operation-sandstorm-preview.pk3",
       "untouched_members": 55,
       "untouched_sha256": "6aa9f9a5846943c51fdb19efc1c4de4ab7c07fd1aed2fb1d4e271f283c9d4712",
       "peer_owners": {

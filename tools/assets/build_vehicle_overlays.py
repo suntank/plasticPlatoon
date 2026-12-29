@@ -15,12 +15,12 @@ import build_projectile_overlays as overlays
 
 COLORS = ('blue', 'gray', 'green', 'orange', 'pink', 'purple', 'red', 'skin', 'tan', 'white')
 VEHICLES = {
-    'baseq2/operation-tank-test.pk3': {
+    'tests/fixtures/maps/operation-tank-test.pk3': {
         'models/monsters/plastic_tank/' + name
         for name in ['hull.md2', 'turret.md2', 'tan.png'] +
         [f'colors/{part}_{color}.png' for part in ('hull', 'turret') for color in COLORS]
     },
-    'baseq2/operation-helicopter-test.pk3': {
+    'tests/fixtures/maps/operation-helicopter-test.pk3': {
         'models/monsters/plastic_helicopter/' + name
         for name in ('body.md2', 'main_rotor.md2', 'tail_rotor.md2', 'tan.png')
     },

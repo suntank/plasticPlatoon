@@ -3,7 +3,7 @@
 Plastic Platoon is a toy-soldier total conversion built on Yamagi Quake II.
 The source includes the client, game module, custom soldiers and weapons,
 driveable tanks and jeeps, an attack helicopter, a giant ant and spider,
-sandbox maps, missions, and test ranges.
+a three-mission campaign with a training base, and three multiplayer arenas.
 
 The game uses original Plastic Platoon assets and needs no Quake II PAKs.
 The public source includes editable artwork, explicit source archives and build
@@ -45,7 +45,7 @@ The game uses only its own data
 directory and keeps settings and saves in `release/baseq2`. Copy the entire `release` folder
 to another compatible machine. No numbered Quake II PAKs are release inputs.
 Packaging creates original palette, font, menus, HUD, player icons and support
-sounds, and includes all `baseq2/operation-*.pk3` mission packs. The generated
+sounds, and includes the six operation packs listed in `tools/assets/demo_maps.py`. The generated
 interface and support sounds are provisional artwork.
 
 After the third mission, Swing Extraction, the squad returns to the barracks.
@@ -57,6 +57,9 @@ To build the Linux x86-64 demo archive and its matching source archive from
 a Git checkout, run `python3 tools/assets/package_linux_demo.py --version 0.1`.
 The archives go in `build/demo/`. Add `--include path/to/file` for each new
 source file that has yet to be tracked by Git.
+The source export omits map fixtures. Run fixture-based tests from the Git checkout.
+Build into an empty release directory. Unexpected packs or loose map overrides
+stop packaging without deleting existing files.
 
 Use WASD, mouse look, left mouse to fire, right mouse to aim, Space to jump,
 and tilde for the console. You start with a knife alongside the pistol. Cycle
@@ -104,7 +107,7 @@ The launcher defaults to Codex. Use `python3 tools/playtest.py --agent claude`
 for Claude Code. To continue a specific conversation, add `--session UUID`
 with its session ID. Leave that session idle while the game uses it. Otherwise
 the first send starts a new conversation and later sends continue it. Pass
-game arguments after `--`, for example `python3 tools/playtest.py -- +map pp_ant_test`.
+game arguments after `--`, for example `python3 tools/playtest.py -- +map pp_sandbox2`.
 
 * Press **F7** in a game or menu to capture the screen before the panel opens.
   Local single-player pauses while you type. Multiplayer keeps running.
@@ -124,38 +127,25 @@ successful turn. These files are ignored by Git and removed by `make clean`.
 The shortcut is inactive without the launcher and absent from release builds.
 **F1** still opens Help and **F12** still saves an ordinary screenshot.
 
-### Test missions
+### Demo maps
 
-Use the console to launch a test mission.
+Choose **Campaign → New game** to start in the Green Army barracks. Training
+and the briefing share the base map. Deploy to **Garden Infiltration**, then
+complete **Sandbox Assault** and **Swing Extraction** to return for debriefing.
+Local co-op uses the same campaign. For network co-op use
+`exec sandstorm_briefing_coop.cfg` or `exec garden_infiltration_coop.cfg`.
 
-| Console command | Mission |
-| --- | --- |
-| `exec bedroom_solo.cfg` | Operation Nightlight / Bedroom |
-| `exec endline_solo.cfg` | Operation End of the Line / Toy railway |
-| `exec sandstorm_briefing_solo.cfg` | Operation Sandstorm / [Green Army base and deployment](maps/README-sandstorm.md) |
-| `exec sandkeep_solo.cfg` | Sandkeep |
-| `exec sandwatch_solo.cfg` | Sandwatch |
-| `map pp_garden` | Garden |
-| `exec garden_infiltration_solo.cfg` | Operation Garden Ghost |
-| `exec quartermaster_test.cfg` | Quartermaster test range |
-| `map pp_loose_thread` | [Operation Loose Thread / Sewing box](maps/README-loose-thread.md) |
-| `map pp_attic` | [Attic / The Rooms Remember](maps/attic-level-design.md) |
-| `map pp_kitchen` | [Kitchen / Editable room](maps/README-kitchen.md) |
-| `exec smg_test.cfg` | SMG and Thunderhead test range |
-| `exec heavy_test.cfg` | Heavy machine gunner range |
-| `exec rocket_test.cfg` | Rocket soldier range |
-| `exec tank_test.cfg` | [Drivable tank and jeep battle range](maps/README-tank-test.md) |
-| `exec helicopter_test.cfg` | [Flyable helicopter range](maps/README-helicopter-test.md) |
-| `exec ant_test.cfg` | Giant ant range |
-| `exec spider_test.cfg` | Giant spider range |
-| `exec ladder_test.cfg` | [Ladder range](maps/README-ladder-test.md) |
+Under **Multiplayer**, open the playlist to select **Sandbox** (`pp_sandbox2`),
+**Tile Tide** or **Toy Room**. The playlist supports ordered, random and
+single-map repeat modes. The Game Bird layout is the official Toy Room.
 
-The Bedroom, Sandstorm briefing, Sandkeep and Sandwatch missions also have `_coop.cfg` launch
-configs. See each mission's guide under `maps/` for details. Weapons and muzzle
-flashes use [the versioned tuning profile](baseq2/tuning/README.md).
+Build into a fresh directory. The packager checks the maps inside each archive
+and rejects extra packs and loose map overrides. Keep personal saves separate
+from public builds. Automated test fixtures live under `tests/fixtures/maps/`.
 
-Run `./release/quake2 +exec tank_test.cfg` to find the jeep parked beside
-the tank. Press **E** or gamepad **X** to get in or out. Use
+### Vehicles
+
+Press **E** or gamepad **X** to board or leave a vehicle. Use
 **W/S** to accelerate or reverse, **A/D** to steer, and **Space** for the
 handbrake. On a gamepad, use the movement stick and the jump button. The jeep
 takes on your player color, and the HUD shows its hull health while driving.
@@ -170,8 +160,7 @@ in place. The two bars show cannon reload progress and machine-gun heat.
 A cold machine gun can fire 50 shots continuously before it overheats.
 Your controls appear for six seconds the first time you board each round.
 
-In the helicopter range, take the right exit from the supply bunker to reach
-the parked gunship. Press **E** or gamepad **X** to board. It takes on your
+The helicopter takes on your
 player color. You fly from the cockpit on every platform. Look down between
 the speed and climb gauges to see the ground directly below. Use movement
 to fly, look to turn and aim, jump to climb, and
@@ -185,19 +174,9 @@ use. The next driver or pilot inherits the balance. At zero the vehicle explodes
 and launches its occupant clear, protecting them from the first landing.
 Enemy fire can still destroy the vehicle early and kill a tank driver.
 
-Garden and its mission variant ship as separate operation packs. Garden Ghost
-also has `garden_infiltration_coop.cfg`; see [the Garden mission guide](maps/README-garden-infiltration.md)
-for editing, rebuilding and verification.
+### Multiplayer arenas
 
-The N64 GoldenEye **Temple** multiplayer recreation is available as `map pp_temple`
-or `exec temple_dm.cfg`, and in the split-screen map selector. It follows the
-original room coordinates with existing Plastic Platoon materials; see
-[the Temple guide](maps/README-temple.md) for scale, reference credits and rebuilds.
-
-**Operation Switchyard** is an original toy-depot deathmatch arena with three
-walking elevations and open loading floors for custom blocks and cover.
-Use `map pp_switchyard` or `exec switchyard_dm.cfg`; see
-[the Switchyard guide](maps/README-switchyard.md) for layout, editing and checks.
+**Sandbox** is the outdoor arena. See the [Sandbox editing guide](maps/README-sandbox2.md).
 
 **Tile Tide** is an oversized bathroom deathmatch arena with a walk-in tub,
 elevated routes, and indoor mortar fire. Pick **Tile Tide** in the Deathmatch
@@ -219,10 +198,6 @@ See the [playroom guide](maps/README-playroom.md) for editing and build instruct
 Map authors can reuse the [deathmatch item placement guide](maps/deathmatch-item-placement.md)
 when planning pickups and spawns for another arena.
 
-End of the Line also has `endline_easy.cfg`, `endline_hard.cfg`, and
-`endline_coop.cfg`. Its shared objectives, double-barrel introduction, alternate
-routes and original railway assets are described in [the mission guide](maps/README-endline.md).
-
 ## Custom deathmatch rules
 
 From **Multiplayer → Configure session** or **Set up split-screen**, choose
@@ -239,7 +214,7 @@ describe the **standard** ruleset.
 
 Earn 5 Sprues for your first frag in a life, 6 for the second, 7 for the
 third, and so on. Death resets the streak. Ending someone else's streak also
-pays a bounty of 2 Sprues per kill in it (`sv_streak_bounty`). Switchyard and Tile Tide have
+pays a bounty of 2 Sprues per kill in it (`sv_streak_bounty`). Tile Tide has
 loose Sprues worth 1 and packs worth 20. Pickups pay the collector and
 respawn after 30 seconds for loose Sprues or 60 seconds for packs.
 
@@ -565,13 +540,10 @@ ranks with empty loadout slots so you can choose your build at the next shop.
 
 ### Mission equipment
 
-Mission equipment is free and takes no perk slots. At the
-[Quartermaster test range](maps/README-quartermaster-test.md), stand on
-the **A** tile beyond the blue arch and tap **Use** while aiming at the
-matching wall marker to grapple to the cache.
+Mission equipment is free and takes no perk slots.
 Vehicles remain under the level designer's control.
 
-### Pickups and test range
+### Pickups
 
 Map authors can place an `item_sprues` pickup with a `count` value to award the
 squad that many Sprues. The default is 20.
@@ -583,17 +555,6 @@ triggers on nearby enemies within line of sight. Use **H** and **G** on
 keyboard to cycle and throw, or **Modifier + Select** and
 **Select** on Game Bird. A standard gamepad uses **R3** to cycle and **RB**
 to throw.
-
-Run `exec quartermaster_test.cfg` for a fresh solo run or
-`exec quartermaster_test_coop.cfg` to host network co-op. For split-screen,
-choose cooperative rules and `pp_quartermaster_test`. The staging area has
-1,200 Sprues, including three 300-Sprue pickups straight ahead. The blue
-opening leads to an optional fight with three soldiers. Walk through the green
-**Backyard Exit** on the right whenever you're ready to shop. **Ready** takes
-you to Garden Infiltration, where you can check your purchases.
-
-Rebuild the editable test map and its operation pack with
-`python3 tools/maps/build_quartermaster_test.py`.
 
 ## Soldier voices
 

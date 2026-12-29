@@ -11,7 +11,7 @@ from generate_bath_prefabs import HEADER, block, bottle_shape, label_panel, loft
 from generate_bathroom import BASE, rounded_rectangle
 from generate_garage_prefabs import finish, ring_band
 from generate_sandkeep_materials import text, write_wal
-from generate_switchyard import cross, face, sub
+from brush_geometry import cross, face, sub
 from platoon_palette import load_palette
 from verify_sandkeep import parse_entities
 

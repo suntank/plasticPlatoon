@@ -14,7 +14,7 @@ import build_health_overlays as overlays
 MODEL = 'models/items/adrenal/tris.md2'
 SKIN = 'models/items/adrenal/skin.png'
 OLD_SKIN = 'models/items/healing/large/skin.png'
-ARCHIVE = 'baseq2/operation-sandstorm-preview.pk3'
+ARCHIVE = 'tests/fixtures/maps/operation-sandstorm-preview.pk3'
 
 
 def write_zip(path, entries):
@@ -33,6 +33,7 @@ class HealthOverlayTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(prefix='pp-health-overlay-test-')
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+        (self.root / 'tests/fixtures/maps').mkdir(parents=True)
         manifest_name = 'tools/assets/health-manifest.json'
         manifest = json.loads((ROOT / manifest_name).read_text())
         files = [manifest_name, 'tools/assets/platoon.json']

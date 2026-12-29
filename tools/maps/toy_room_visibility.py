@@ -1,6 +1,6 @@
 """Visibility cuts and inset solid cover for Toy Room."""
 
-from generate_switchyard import box
+from brush_geometry import box
 
 
 # Each plane starts at the low end of one axis. Its other five faces are skip.

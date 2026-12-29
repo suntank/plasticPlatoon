@@ -61,7 +61,7 @@ def main():
         shutil.copy2(source, dest)
     for source in (build/'baseq2').glob('operation-*.pk3'):
         shutil.copy2(source, base/source.name)
-    (base/'maps.lst').write_text('pp_sandbox_coop1 "Sandbox co-op"\n')
+    (base/'maps.lst').write_text('pp_sandbox2 "Sandbox co-op"\n')
     (base/'autoexec.cfg').write_text('set allow_download 0\n')
     symbols = {name: value for value, _, name in re.findall(
         r'^([0-9a-fA-F]+) ([a-zA-Z]) (\S+)$',

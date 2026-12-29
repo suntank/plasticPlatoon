@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 
 from generate_bathroom import BASE, ROOT, disc, material, rim, rounded_rectangle
 from generate_sandkeep_materials import text, write_wal
-from generate_switchyard import box, convex
+from brush_geometry import box, convex
 from platoon_palette import load_palette
 
 HEADER = '// Game: Quake 2\n// Format: Quake2\n'

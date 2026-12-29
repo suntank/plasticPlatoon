@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/assets'))
 from build_overlay import asset_files, build_overlay, check_image_dependencies, main as package, model_images, verify_overlay
 from import_soldier_sounds import mono_wav
+from demo_maps import MISSIONS, OVERLAY_MAP, verify_demo
 
 
 def md2(skin):
@@ -232,6 +233,11 @@ class OverlayVerificationTests(unittest.TestCase):
     def test_cache_hit_still_stages_missions_music_and_platform_launchers(self):
         release = self.root / 'release'
         output = release / 'baseq2/plastic-platoon.pk3'
+        (self.source / 'maps').mkdir(exist_ok=True)
+        (self.source / 'maps' / (OVERLAY_MAP + '.bsp')).write_bytes(b'sandbox')
+        for pack, level in MISSIONS.items():
+            with zipfile.ZipFile(self.source / pack, 'w') as z:
+                z.writestr(f'maps/{level}.bsp', b'fixture')
         build_overlay(self.source, output)
         for name in ('baseq2/operation-test.pk3', 'baseq2/music/test.ogg', 'LICENSE',
                      'ASSET-LICENSE.md', 'tools/assets/asset-provenance.json',
@@ -244,7 +250,20 @@ class OverlayVerificationTests(unittest.TestCase):
                 sys, 'argv', ['build_overlay.py', '--platform', 'windows']), mock.patch.object(
                 zipfile.ZipFile, 'writestr', side_effect=AssertionError('unexpected recompression')):
             package()
-        for name in ('baseq2/operation-test.pk3', 'baseq2/music/test.ogg', 'LICENSE'):
+        verify_demo(output.parent)
+        self.assertFalse((output.parent / 'operation-test.pk3').exists())
+        for rel in ('operation-stale.pk3', 'maps/old.bsp', 'maps/old@abcd.ent'):
+            extra = output.parent / rel
+            extra.parent.mkdir(exist_ok=True)
+            extra.touch()
+            with self.assertRaises(ValueError):
+                verify_demo(output.parent)
+            extra.unlink()
+        with zipfile.ZipFile(output.parent / 'operation-toy-room.pk3', 'a') as z:
+            z.writestr('maps/old.bsp', b'archived')
+        with self.assertRaises(ValueError):
+            verify_demo(output.parent)
+        for name in ('baseq2/music/test.ogg', 'LICENSE'):
             self.assertEqual((release / name).read_text(), name)
         self.assertEqual((release / 'play-pc.bat').read_text(), 'packaging/portable/launch-pc.bat')
 

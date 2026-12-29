@@ -11,7 +11,7 @@ import unittest
 
 HERE=Path(__file__).resolve().parent
 ROOT=HERE.parents[2]
-ASSETS=ROOT/'build/pi-vis-20261112/live-mission/native-assets-host-runtime'
+ASSETS=ROOT/'release'
 RAW=ROOT/'build/pi-gl-world-20261113/native-results/optimized-data/results/optimized-core'
 TOOL=runpy.run_path(str(HERE/'pp-bench'))
 
@@ -51,12 +51,12 @@ class ToolTests(unittest.TestCase):
         self.assertFalse(any(c.endswith(' god') for p in s['phases'] for c in p['commands']))
 
     def test_coop_protection_requires_team_flag_too(self):
-        s=self.export('pp_sandstorm')
+        s=self.export('pp_garden_infiltration')
         self.assertEqual(s['settings']['dmflags'],384)
         self.assertFalse(any(c.endswith(' god') for p in s['phases'] for c in p['commands']))
 
     def test_explicit_legacy_god(self):
-        s=self.export('pp_sandstorm','--god')
+        s=self.export('pp_garden_infiltration','--god')
         self.assertEqual(sum(c.endswith(' god') for p in s['phases'] for c in p.get('commands',[])),4)
         self.assertTrue(self.export('pp_sandbox2','--god')['prepare_deathmatch']['god'])
 

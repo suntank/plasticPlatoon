@@ -1,11 +1,11 @@
 {
   "schema": 1,
   "generator": "tools/assets/build_health_overlays.py",
-  "config_sha256": "8e8a0634867fdf30b3059d4b2b187abf777c0406eaef0b8dbbf21e29b0edee78",
+  "config_sha256": "224631d32cda32c90f65d49059c957a5f5b362552df97470a662840dc9c26887",
   "health_manifest_sha256": "1fc3121af1bcb5fd0c4470957c71831fa31b1907f9d8ceca98815a0590a3f468",
   "archives": [
     {
-      "path": "baseq2/operation-sandstorm-preview.pk3",
+      "path": "tests/fixtures/maps/operation-sandstorm-preview.pk3",
       "untouched_members": 55,
       "untouched_sha256": "6aa9f9a5846943c51fdb19efc1c4de4ab7c07fd1aed2fb1d4e271f283c9d4712",
       "managed": {

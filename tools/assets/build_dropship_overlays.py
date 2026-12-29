@@ -27,7 +27,7 @@ PEER_MEMBERS = {'health': (
 
 
 def exclusions(root, config, spec):
-    peers = PEER_MEMBERS if spec['path'] == 'baseq2/operation-sandstorm-preview.pk3' else {}
+    peers = PEER_MEMBERS if spec['path'] == 'tests/fixtures/maps/operation-sandstorm-preview.pk3' else {}
     return fingerprint_exclusions(root, spec, config['managed_members'], peers)
 
 

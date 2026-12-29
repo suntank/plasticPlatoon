@@ -4,7 +4,7 @@ from math import cos, sin, tau
 
 from PIL import Image, ImageDraw
 
-from generate_switchyard import face
+from brush_geometry import face
 
 
 ENAMEL = {

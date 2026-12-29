@@ -3,7 +3,7 @@
 The current game was built natively, deployed and tested on the Game Bird Pi
 Zero 2 W. Model geometry is substantially lower, but measured four-player FPS
 is largely unchanged. The busy Sandbox, Sandstorm and Endline scenes still
-miss steady 30 FPS. Temple meets that frame-time target in the sampled scenes.
+miss steady 30 FPS.
 
 These are complete-display FPS measurements on the native 240×240 panel,
 four 120×120 views, hardware GL1 (`Broadcom / VC4 V3D 2.1`, Mesa 25.0.7),
@@ -21,8 +21,6 @@ uncapped by the benchmark; quality settings are retained per capture.
 | Sandstorm † | low | 24.82 | 23.67 | -4.6% | 48.7 ms | 71,396 → 49,738 |
 | Endline † | normal | 10.80 | 10.72 | -0.8% | 100.6 ms | 72,192 → 39,347 |
 | Endline † | low | 14.09 | 13.83 | -1.9% | 77.8 ms | 70,248 → 41,542 |
-| Temple | normal | 36.82 | 36.82 | +0.0% | 31.1 ms | 10,571 → 5,346 |
-| Temple | low | 35.93 | 36.33 | +1.1% | 28.4 ms | 10,585 → 5,341 |
 
 † Protected co-op comparisons use the tool's existing `--god` option on both
 versions to keep four stationary players alive. It adds matching shell passes,
@@ -45,8 +43,6 @@ checks and are not used as gameplay-performance scores.
 | Sandstorm | low | 19.75 | 20.08 | 54.4 ms |
 | Endline | normal | 28.24 | 28.67 | 39.3 ms |
 | Endline | low | 28.80 | 29.02 | 38.5 ms |
-| Temple | normal | 35.67 | 36.05 | 32.8 ms |
-| Temple | low | 35.99 | 36.44 | 28.0 ms |
 
 In the dense Sandbox view, model triangles fell from 151,214 to 57,856
 (61.7% lower), with world triangles unchanged at 36,673. Draw calls stayed at

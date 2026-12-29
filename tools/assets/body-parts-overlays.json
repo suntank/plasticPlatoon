@@ -2,7 +2,7 @@
   "schema": 1,
   "archives": [
     {
-      "path": "baseq2/operation-ant-test.pk3",
+      "path": "tests/fixtures/maps/operation-ant-test.pk3",
       "managed_members": [
         "models/objects/gibs/ant/chunk.md2",
         "models/objects/gibs/ant/leg.md2",
@@ -12,7 +12,7 @@
       "untouched_sha256": "e309bf836fc04f0e955c8b7177c34139bbd4bb7a5a3bc1bc37103fe6ce520a95"
     },
     {
-      "path": "baseq2/operation-spider-test.pk3",
+      "path": "tests/fixtures/maps/operation-spider-test.pk3",
       "managed_members": [
         "models/objects/gibs/spider/chunk.md2",
         "models/objects/gibs/spider/leg.md2",

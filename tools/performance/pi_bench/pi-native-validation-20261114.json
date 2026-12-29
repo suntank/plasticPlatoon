@@ -30,12 +30,6 @@
       "returncode": 1,
       "valid": false,
       "output": "/data/build-sources/plastic-platoon-lowpoly-20261114/current-pp_endline"
-    },
-    {
-      "map": "pp_temple",
-      "returncode": 0,
-      "valid": true,
-      "output": "/data/build-sources/plastic-platoon-lowpoly-20261114/current-pp_temple"
     }
   ],
   "qualified_followups": [

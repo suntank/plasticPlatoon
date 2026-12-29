@@ -151,7 +151,7 @@ For example, copy [infantry.json](infantry.json) to `baseq2/rulesets/` and
 To use a built-in preset directly, run
 
 ```sh
-./q2ded -portable +set deathmatch 1 +set sv_ruleset snipers +map pp_switchyard
+./q2ded -portable +set deathmatch 1 +set sv_ruleset snipers +map pp_tile_tide
 ```
 
 The game reads the profile when the server starts. Restart the session to
@@ -276,8 +276,8 @@ portable installations with the same local data path, after installing
 [infantry.json](infantry.json) in the second installation.
 
 ```sh
-./q2ded -portable +set port 27910 +set sv_progression_path /srv/platoon/players +set sv_ruleset standard +map pp_switchyard
-./q2ded -portable +set port 27911 +set sv_progression_path /srv/platoon/players +set sv_ruleset infantry +map pp_switchyard
+./q2ded -portable +set port 27910 +set sv_progression_path /srv/platoon/players +set sv_ruleset standard +map pp_tile_tide
+./q2ded -portable +set port 27911 +set sv_progression_path /srv/platoon/players +set sv_ruleset infantry +map pp_tile_tide
 ```
 
 The parent directory must exist. By default the storage root is

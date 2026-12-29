@@ -61,7 +61,6 @@ actual switch value. The dense test is ABAB; each performance phase lasts
 | Sandbox dense 2 | 12.67 | 13.46 | +6.2% | 85.7 ms | 80.7 ms |
 | Sandbox turning/firing | 18.30 | 18.85 | +3.0% | 96.6 ms | 90.3 ms |
 | Endline train (live AI) | 10.92 | 11.14 | +2.0% | 100.1 ms | 96.9 ms |
-| Temple fixed | 36.40 | 36.52 | +0.3% | 28.0 ms | 28.0 ms |
 
 Dense Sandbox averages 12.68 → 13.44 FPS (+6.0%). All four dense captures
 submit exactly 787 draws, 36,673 world triangles and 57,856 model triangles per
@@ -69,9 +68,8 @@ complete display frame. The moving-view pair shows about 3%; its averaged
 world/visible-model workload differs slightly with turning phase alignment.
 The Endline pair retains normal live AI and protective god-mode shell passes;
 its roughly 2% difference is descriptive, not a strong isolated speedup claim.
-Temple is essentially unchanged. No scored performance phase had sampled major
-faults, swapped game pages or current throttling. The short Temple death and
-respawn phases are functional checks, not FPS scores.
+No scored performance phase had sampled major
+faults, swapped game pages or current throttling.
 
 ## Implementation and correctness
 
@@ -93,7 +91,7 @@ opaque/alpha/sky chain ordering across 384 frusta on each of four real BSPs,
 plus PVS/areas, non-contained and invalid bounds, disabled culling, reload/free
 and allocation fallback. Existing inline/world batching tests and GL1/GLES1
 compilation passed. Native input, fresh renderer counters, four-view state,
-train carry/bridge position and Temple death/respawn checks passed. Sandbox
+train carry/bridge position checks passed. Sandbox
 off/on screenshots were inspected.
 
 The new train test's camera selector initially read the metadata phase instead

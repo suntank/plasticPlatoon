@@ -16,7 +16,7 @@ from generate_garage_prefabs import finish, flat_ring, ring_band, slab
 from generate_kitchen_prefabs import bowl_shell
 from generate_sandbox_prefabs import arch_ring
 from generate_sandkeep_materials import write_wal
-from generate_switchyard import convex
+from brush_geometry import convex
 from platoon_palette import load_palette
 
 CLAY = 'sandkeep/garden_clay'

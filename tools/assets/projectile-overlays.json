@@ -10,12 +10,12 @@
   ],
   "archives": [
     {
-      "path": "baseq2/operation-tank-test.pk3",
+      "path": "tests/fixtures/maps/operation-tank-test.pk3",
       "untouched_members": 64,
       "untouched_sha256": "6851007098d78cd177a1a88bb19bff8f2e760b70cf733952fbcc5e42d113399e"
     },
     {
-      "path": "baseq2/operation-helicopter-test.pk3",
+      "path": "tests/fixtures/maps/operation-helicopter-test.pk3",
       "untouched_members": 29,
       "untouched_sha256": "10789b5af67624f34f92e806e0753dffca8776d94f5fb322bdbad449356907a5"
     }

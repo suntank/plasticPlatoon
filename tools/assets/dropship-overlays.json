@@ -9,17 +9,17 @@
   "required_existing_members": [],
   "archives": [
     {
-      "path": "baseq2/operation-endline.pk3",
+      "path": "tests/fixtures/maps/operation-endline.pk3",
       "untouched_members": 91,
       "untouched_sha256": "a3d2153924027c27fa3f932bfb24eefc4ce79b289a53b60026df49d8923d0cc5"
     },
     {
       "path": "baseq2/operation-garden-infiltration.pk3",
       "untouched_members": 56,
-      "untouched_sha256": "9cad7ca2b87ee18168aafca6c69a67d064cc6313e70550dbb8c869260fe7e81d"
+      "untouched_sha256": "432c45fa84c5a633f007c5f8404d26af3d4d25fcea6f8188996c2c3055aaba52"
     },
     {
-      "path": "baseq2/operation-sandstorm-preview.pk3",
+      "path": "tests/fixtures/maps/operation-sandstorm-preview.pk3",
       "peer_owners": {
         "health": [
           "models/items/adrenal/tris.md2",

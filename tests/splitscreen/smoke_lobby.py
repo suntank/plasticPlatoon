@@ -120,7 +120,7 @@ def main():
                          (release/'baseq2/plastic-platoon.pk3', base/'plastic-platoon.pk3'),
                          (ROOT/'baseq2/operation-sandstorm-briefing.pk3', base/'operation-sandstorm-briefing.pk3')]:
         shutil.copy2(source, dest)
-    (base/'maps.lst').write_text('pp_sandstorm_briefing "Briefing"\npp_sandbox_coop1 "Backyard test"\n')
+    (base/'maps.lst').write_text('pp_sandstorm_briefing "Briefing"\npp_sandbox2 "Backyard test"\n')
     bindings = 'bind F12 "screenshot png 0"\nbind BTN_NORTH "screenshot png 0"\nbind F9 "menu_multiplayer"\n'
     if args.deathmatch:
         shutil.copy2(ROOT/'baseq2/operation-tile-tide.pk3', base)
@@ -140,7 +140,7 @@ def main():
     if args.profiles:
         bindings += 'set pp_voice 3\n'
     if use_test_range:
-        shutil.copy2(ROOT/'baseq2/operation-quartermaster-test.pk3', base)
+        shutil.copy2(ROOT/'tests/fixtures/maps/operation-quartermaster-test.pk3', base)
         bindings += ('bind SHOULDR_LEFT "gamemap pp_quartermaster_test"\n'
                      'bind SHOULDR_RIGHT "kill"\nbind BTN_WEST "+use"\n')
     if args.input_parity:

@@ -14,7 +14,7 @@ from attic_materials import DIFFUSER, FLOOR, PANEL, WALL, write_materials
 from build_endline import BASE, LOCAL_TOOL, ROOT, bsp_inventory, prepare_assets
 from generate_attic_prefabs import PREFABS as ATTIC_PROPS
 from generate_bedroom_prefabs import PREFABS as BEDROOM_PROPS
-from generate_switchyard import box, convex, cross, merge_boxes, subtract
+from brush_geometry import box, convex, cross, merge_boxes, subtract
 
 SOURCE = ROOT / 'maps/source/pp_attic.map'
 WOOD = 'bedroom/attic_wood'

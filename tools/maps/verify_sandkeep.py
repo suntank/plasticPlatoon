@@ -813,7 +813,7 @@ def main():
                            f"{label(entity)} is not a known engine classname")
             if flags(entity) & 4096:
                 checks.warnings.append(f'{label(entity)} uses ignored NOT_COOP exclusion flag')
-        reference = parse_entities((ROOT / 'maps/source/pp_sandbox_coop1.map').read_text())
+        reference = parse_entities((ROOT / 'tests/fixtures/maps/pp_sandbox_coop1.map').read_text())
         known_textures = {t for e in reference for t in e['textures']}
         known_textures.update(('common/trigger', 'common/clip', 'common/monsterclip', 'common/hint', 'common/skip', 'common/nodraw'))
         textures = sorted({t for e in source for t in e['textures']})
