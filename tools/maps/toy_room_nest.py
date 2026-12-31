@@ -6,7 +6,7 @@ from random import Random
 
 from PIL import Image, ImageDraw
 
-from generate_switchyard import box, face
+from brush_geometry import box, face
 
 
 def materials(save):

@@ -2,7 +2,7 @@
 
 from PIL import Image, ImageDraw
 
-from generate_switchyard import entity
+from brush_geometry import entity
 from toy_room_shelves import Shelf
 
 LOOKOUT = (-418, 302, 120)

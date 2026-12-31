@@ -15,7 +15,7 @@ Choose a level, or select it directly:
 
 ```sh
 ./tools/performance/bench-pc --map pp_sandbox2 --quality normal
-./tools/performance/bench-pc --map pp_sandstorm --quality both
+./tools/performance/bench-pc --map pp_garden_infiltration --quality both
 
 # Test a local compiled BSP without changing release/ or normal saves
 ./tools/performance/bench-pc --map pp_sandbox2 --map-file baseq2/maps/pp_sandbox2.bsp
@@ -89,11 +89,9 @@ cleanup may take several seconds.
 ```sh
 # Same fixed, firing/turning and DM death/respawn scenes as the earlier tests
 /data/pp-bench/pp-bench --map pp_sandbox2 --quality normal
-/data/pp-bench/pp-bench --map pp_sandstorm --quality both
-/data/pp-bench/pp-bench --map pp_endline --quality low
+/data/pp-bench/pp-bench --map pp_garden_infiltration --quality both
+/data/pp-bench/pp-bench --map pp_tile_tide --quality low
 
-# Temple is a test-only addon, kept outside the installed game
-/data/pp-bench/pp-bench --map pp_temple --addon /data/pp-bench/addons/operation-temple.pk3
 
 # See available compiled maps (include --addon when appropriate)
 /data/pp-bench/pp-bench --list

@@ -54,7 +54,7 @@ def mission_clearance():
     authored = cloud(*(MD2.read((ROOT / 'baseq2' / path).read_bytes()).positions[0] for path in builder.MODELS))
     records = []
     for mapname in ('pp_sandstorm', 'pp_endline', 'pp_garden_infiltration'):
-        bsp_path = ROOT / 'baseq2/maps' / (mapname + '.bsp')
+        bsp_path = ROOT / ('baseq2/maps' if mapname == 'pp_garden_infiltration' else 'tests/fixtures/maps') / (mapname + '.bsp')
         bsp = BSP(bsp_path); keys = [entry['keys'] for entry in bsp.entities]
         names = {entry['targetname']: entry for entry in keys if entry.get('targetname')}
         for ship in [entry for entry in keys if entry.get('classname') == 'misc_platoon_dropship']:

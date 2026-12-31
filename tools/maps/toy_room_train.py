@@ -5,7 +5,7 @@ from random import Random
 
 from PIL import Image, ImageDraw
 
-from generate_switchyard import entity, face
+from brush_geometry import entity, face
 from toy_room_crossing import REQUEST
 from toy_room_shelves import Shelf, stock
 

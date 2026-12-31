@@ -6,7 +6,7 @@ from math import cos, sin, tau
 from PIL import Image, ImageDraw
 
 import toy_room_nest
-from generate_switchyard import box, face
+from brush_geometry import box, face
 
 
 # Tangential distance increases uphill. Depth zero is the painted wall, 64

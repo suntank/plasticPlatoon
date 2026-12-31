@@ -26,9 +26,8 @@ import zipfile
 from audit_standalone import image_candidates
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_MAPS = ('pp_sandbox1', 'pp_sandbox2', 'pp_sandbox_coop1', 'pp_heavy_test',
-                'pp_rocket_test', 'pp_tank_test', 'pp_helicopter_test',
-                'pp_bedroom', 'pp_sandkeep', 'pp_sandwatch')
+from demo_maps import MISSIONS, OVERLAY_MAP
+DEFAULT_MAPS = (OVERLAY_MAP, *MISSIONS.values())
 ENVIRONMENT = {'SDL_VIDEODRIVER': 'offscreen', 'SDL_AUDIODRIVER': 'dummy',
                'LIBGL_ALWAYS_SOFTWARE': '1', 'LP_NUM_THREADS': '2'}
 
@@ -250,7 +249,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--release', type=Path, default=ROOT / 'release')
     parser.add_argument('--renderer', action='append', choices=('gl3', 'gl1', 'soft'), help='repeatable; default gl3')
-    parser.add_argument('--map', action='append', dest='maps', help='repeatable; default all ten project maps')
+    parser.add_argument('--map', action='append', dest='maps', help='repeatable; default all seven demo maps')
     parser.add_argument('--frames', type=int, default=30)
     parser.add_argument('--timeout', type=float, default=90, help='seconds per map')
     parser.add_argument('--output-dir', type=Path, help='retain report, logs, CSVs and screenshots here; otherwise retain report/logs/CSVs in a new /tmp directory')

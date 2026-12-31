@@ -30,7 +30,7 @@ def main():
             (ROOT/'release/ref_gl1.so', runtime/'ref_gl1.so'),
             (ROOT/'release/baseq2/game.so', base/'game.so'),
             (ROOT/'release/baseq2/plastic-platoon.pk3', base/'plastic-platoon.pk3'),
-            (ROOT/'release/baseq2/operation-ant-test.pk3', base/'operation-ant-test.pk3')):
+            (ROOT/'tests/fixtures/maps/operation-ant-test.pk3', base/'operation-ant-test.pk3')):
         shutil.copy2(source, target)
     shutil.copytree(ROOT/'release/baseq2/tuning', base/'tuning')
     symbols = subprocess.check_output(['nm', str(runtime/'quake2')], text=True)

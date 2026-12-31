@@ -37,7 +37,7 @@ class TuningRuntimeTests(unittest.TestCase):
         command += ['+set', 'dedicated', '1', '+set', 'logfile', '2']
         if profile_dir:
             command += ['+set', 'sv_weapon_profile_dir', str(profile_dir)]
-        command += ['+map', 'pp_sandbox_coop1']
+        command += ['+map', 'pp_sandbox2']
         console = self.base / 'qconsole.log'
         console.unlink(missing_ok=True)
         artifact = self.artifacts / (self._testMethodName + '.log')

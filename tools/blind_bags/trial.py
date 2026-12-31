@@ -39,7 +39,7 @@ def stage(runtime, review, zombies=False, standard=False, gear=False):
     if old_pack.is_symlink() and old_pack.resolve() == OUT/'blind-bags.pk3':
         old_pack.unlink()
     for path in (RELEASE/'baseq2/plastic-platoon.pk3',
-                 RELEASE/'baseq2'/('operation-tank-test.pk3' if gear else 'operation-tile-tide.pk3')):
+                 (ROOT/'tests/fixtures/maps/operation-tank-test.pk3' if gear else RELEASE/'baseq2/operation-tile-tide.pk3')):
         if not (base/path.name).exists():
             (base/path.name).symlink_to(path)
     shutil.copytree(RELEASE/'baseq2/tuning', base/'tuning', dirs_exist_ok=True)

@@ -45,7 +45,7 @@ class PortableAssetTests(unittest.TestCase):
             for name in ('players/soldier/tris.md2', 'players/soldier/green.png',
                          'players/soldier/w_chaingun.md2', 'sprites/explosion.sp2',
                          'sprites/flame.sp2', 'sprites/smoke.sp2',
-                         'models/monsters/boss2/propeller.md2', 'maps/pp_sandbox_coop1.bsp'):
+                         'models/monsters/boss2/propeller.md2', 'maps/pp_sandbox2.bsp'):
                 self.assertIn(name, names)
             self.assertFalse(any('ChatGPT' in n or n.endswith(('.bak', '.py', '.zip')) for n in names))
             for name in ('models/monsters/boss2/tris.md2', 'models/monsters/boss2/propeller.md2'):

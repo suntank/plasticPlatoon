@@ -192,7 +192,7 @@ class VisibilityTests(unittest.TestCase):
 
 class SourceInventoryTests(unittest.TestCase):
     def test_exact_supplied_sandbox_source_inventory(self):
-        path = ROOT / "maps/source/pp_sandbox_coop1.map"
+        path = ROOT / "tests/fixtures/maps/pp_sandbox_coop1.map"
         report = map_inventory(path)
         expected = {"sha256": "09dd444a8523b669d31c26940dd630f2ce42e7799ee6745a0622ccf5284bd550",
                     "entities": 470, "brushes": 1738, "world_brushes": 1664,

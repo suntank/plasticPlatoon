@@ -50,7 +50,7 @@ def main():
     shots.mkdir()
     for name in ('quake2', f'ref_{args.renderer}.so', 'baseq2/game.so'):
         shutil.copy2(source / name, runtime / name)
-    shutil.copy2(args.mission_pack or source / 'baseq2' / mission, base / mission)
+    shutil.copy2(args.mission_pack or ROOT / 'tests/fixtures/maps' / mission, base / mission)
     package = base / 'plastic-platoon.pk3'
     shutil.copy2(args.package or source / 'baseq2' / package.name, package)
     shutil.copytree(source / 'baseq2/tuning', base / 'tuning')

@@ -174,7 +174,7 @@ The headset takes one of the LAN seats shown in the host lobby.
    show one entry per player. Check movement, respawning, menus and reconnects.
 
 ```sh
-./q2ded -portable +set deathmatch 1 +set maxclients 4 +map pp_switchyard
+./q2ded -portable +set deathmatch 1 +set maxclients 4 +map pp_tile_tide
 ```
 
 If the PC doesn't appear, choose **Join by IP** in the server list. Use
@@ -258,7 +258,7 @@ python3 tests/vr/run_smoke.py --crossplay --vehicles --capture-dir build/vr-eyes
 The default run exercises both eyes in Bedroom, loss and recovery of
 tracking, movement, changing resolution, all three zoom levels, a stationary
 menu, headset focus changes and a simulated graphics reset. `--crossplay`
-adds a shared Switchyard match over loopback. `--vehicles` exercises the
+adds a shared Tile Tide match over loopback. `--vehicles` exercises the
 jeep, tank and helicopter on their test maps. Captures show the individual
 eye images, HUD and zoom layers before compositor blending.
 

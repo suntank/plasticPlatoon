@@ -12,7 +12,7 @@ from generate_bathroom import BASE, material
 from generate_build_prefabs import prism
 from generate_garage_prefabs import finish, ring_band, slab
 from generate_sandkeep_materials import write_wal
-from generate_switchyard import box
+from brush_geometry import box
 from platoon_palette import load_palette
 
 INK = 'toy_ink'

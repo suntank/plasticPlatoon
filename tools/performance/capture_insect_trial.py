@@ -64,9 +64,10 @@ def run(legacy=False, smoke=False):
     base = runtime / "baseq2"
     base.mkdir(parents=True)
     source = ROOT / "release"
-    for file in ["quake2", "ref_gl3.so", "baseq2/game.so", "baseq2/" + RANGE]:
+    for file in ["quake2", "ref_gl3.so", "baseq2/game.so"]:
         shutil.copy2(source / file, runtime / file)
     shutil.copytree(source / "baseq2/tuning", base / "tuning")
+    shutil.copy2(ROOT / 'tests/fixtures/maps' / RANGE, base / RANGE)
     package = base / "plastic-platoon.pk3"
     if legacy:
         with ZipFile(source / "baseq2" / package.name) as before, ZipFile(package, "w") as after:

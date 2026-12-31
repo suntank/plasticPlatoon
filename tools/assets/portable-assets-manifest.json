@@ -840,25 +840,11 @@
       "conversion": "unchanged bytes"
     },
     {
-      "path": "maps/pp_sandbox1.bsp",
-      "source_sha256": "16e38d368ec1f15e084157642d96044db353ee16a92bfe3a5ea6d07c654b64a1",
-      "sha256": "16e38d368ec1f15e084157642d96044db353ee16a92bfe3a5ea6d07c654b64a1",
-      "bytes": 1203516,
-      "conversion": "unchanged bytes"
-    },
-    {
       "path": "maps/pp_sandbox2.bsp",
       "source_sha256": "7872f29de213c31b51f34103e569eeedeed79ab80aac167683a72594741775e8",
-      "sha256": "46cfc1f6e852d4606dc5bff07f8654b94013d9d2ec1dba085023be5e97c9b60f",
-      "bytes": 2993336,
+      "sha256": "8a4fa93e73fd70aec5beb2cdf3d24eaec6b96b6bb932a9ee485158eaa3a6cb2d",
+      "bytes": 1614092,
       "conversion": "Updated the SMG, light bullets, hand grenade and proximity mine pickups and added three Sprue caches in the entity lump"
-    },
-    {
-      "path": "maps/pp_sandbox_coop1.bsp",
-      "source_sha256": "c8a4da356e722d55cb06502bfc72d80a4d4309038241b5265b6ac239130fae8a",
-      "sha256": "c8a4da356e722d55cb06502bfc72d80a4d4309038241b5265b6ac239130fae8a",
-      "bytes": 2107552,
-      "conversion": "unchanged bytes"
     },
     {
       "path": "textures/sandbox/abc_block_a.png",

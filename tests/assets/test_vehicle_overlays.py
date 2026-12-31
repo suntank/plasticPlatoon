@@ -59,7 +59,7 @@ class VehicleOverlayTests(unittest.TestCase):
 
     def test_second_archive_drift_blocks_all_writes(self):
         (self.root / 'baseq2/models/monsters/plastic_tank/hull.md2').write_bytes(b'new hull')
-        path = self.root / 'baseq2/operation-helicopter-test.pk3'
+        path = self.root / 'tests/fixtures/maps/operation-helicopter-test.pk3'
         original = path.read_bytes()
         members, comment = projectiles.archive_members(original)
         for name, reason in [('maps/pp_helicopter_test.bsp', 'unmanaged mission contents changed'),

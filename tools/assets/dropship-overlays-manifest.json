@@ -1,11 +1,11 @@
 {
   "schema": 1,
   "generator": "tools/assets/build_dropship_overlays.py",
-  "config_sha256": "b112279ef1b95890df3140f0c4f0200a311da4e9b8740404edd4136febb5303f",
+  "config_sha256": "d4d9ad362a320de2f9706e8f5e9bae629ef0942c685d23295359b0b10421776d",
   "dropship_manifest_sha256": "52b6e516479583ab8fe4645dcf41870d113015343a10e99e8a0fd7715f6b5c2e",
   "archives": [
     {
-      "path": "baseq2/operation-endline.pk3",
+      "path": "tests/fixtures/maps/operation-endline.pk3",
       "untouched_members": 91,
       "untouched_sha256": "a3d2153924027c27fa3f932bfb24eefc4ce79b289a53b60026df49d8923d0cc5",
       "managed": {
@@ -30,7 +30,7 @@
     {
       "path": "baseq2/operation-garden-infiltration.pk3",
       "untouched_members": 56,
-      "untouched_sha256": "9cad7ca2b87ee18168aafca6c69a67d064cc6313e70550dbb8c869260fe7e81d",
+      "untouched_sha256": "432c45fa84c5a633f007c5f8404d26af3d4d25fcea6f8188996c2c3055aaba52",
       "managed": {
         "models/vehicles/platoon_dropship/body.md2": {
           "bytes": 29884,
@@ -46,12 +46,12 @@
         }
       },
       "separately_owned": {},
-      "bytes": 4818741,
-      "sha256": "663653f32fe06cc9ceba9120d6ec335f7d46ea14e193124a3365356aed60aad1",
+      "bytes": 4841445,
+      "sha256": "4908d52009dbd02f18f7403c6cde02f7b049e01fe5cc6cbb5492bb8e0b661ff0",
       "members": 59
     },
     {
-      "path": "baseq2/operation-sandstorm-preview.pk3",
+      "path": "tests/fixtures/maps/operation-sandstorm-preview.pk3",
       "untouched_members": 55,
       "untouched_sha256": "6aa9f9a5846943c51fdb19efc1c4de4ab7c07fd1aed2fb1d4e271f283c9d4712",
       "managed": {

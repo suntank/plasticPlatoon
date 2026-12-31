@@ -6,7 +6,6 @@
   "native_regression": "/data/build-sources/plastic-platoon-profile-20261115/native-unit.log",
   "tests": [
     "/data/build-sources/plastic-platoon-profile-20261115/ab-sandbox/report.json",
-    "/data/build-sources/plastic-platoon-profile-20261115/ab-endline/report.json",
-    "/data/build-sources/plastic-platoon-profile-20261115/ab-temple/report.json"
+    "/data/build-sources/plastic-platoon-profile-20261115/ab-endline/report.json"
   ]
 }

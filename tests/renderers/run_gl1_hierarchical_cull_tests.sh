@@ -11,9 +11,12 @@ python3 - "$test_build" <<'PY'
 from pathlib import Path
 import sys,zipfile
 out=Path(sys.argv[1])
-for name,archive in [('pp_sandbox2','plastic-platoon'),('pp_sandstorm','operation-sandstorm-preview'),('pp_endline','operation-endline'),('pp_temple','operation-temple'),('pp_tile_tide','operation-tile-tide')]:
-    with zipfile.ZipFile(Path('release/baseq2')/(archive+'.pk3')) as z:
-        (out/(name+'.bsp')).write_bytes(z.read('maps/'+name+'.bsp'))
+for archive in sorted(Path('release/baseq2').glob('*.pk3')):
+    with zipfile.ZipFile(archive) as z:
+        for name in z.namelist():
+            if name.endswith('.bsp'):
+                (out/Path(name).name).write_bytes(z.read(name))
+if len(list(out.glob('*.bsp'))) != 7:
+    raise SystemExit('Expected seven demo levels')
 PY
-"$test_build/cull-test" "$test_build/pp_sandbox2.bsp" "$test_build/pp_sandstorm.bsp" \
-    "$test_build/pp_endline.bsp" "$test_build/pp_temple.bsp" "$test_build/pp_tile_tide.bsp"
+"$test_build/cull-test" "$test_build"/*.bsp

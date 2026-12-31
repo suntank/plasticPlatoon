@@ -10,11 +10,16 @@ import struct
 import tempfile
 import zipfile
 
+if __package__:
+    from .demo_maps import MISSIONS, OVERLAY_MAP, verify_demo
+else:
+    from demo_maps import MISSIONS, OVERLAY_MAP, verify_demo
+
 ROOT = Path(__file__).resolve().parents[2]
 ASSET_DIRECTORIES = ('models', 'players', 'sprites', 'pics', 'env', 'textures/sandbox',
                      'textures/common', 'textures/e1u1', 'performance', 'sound')
 ASSET_SUFFIXES = ('.md2', '.md3', '.sp2', '.png', '.pcx', '.tga', '.jpg', '.wal', '.cfg', '.wav', '.dat')
-PORTABLE_MAPS = ('pp_sandbox1', 'pp_sandbox2', 'pp_sandbox_coop1')
+PORTABLE_MAPS = (OVERLAY_MAP,)
 LAUNCHERS = {'unix': (('launch.sh', 'play-portable.sh'), ('launch-pc.sh', 'play-pc.sh')),
              'windows': (('launch.bat', 'play-portable.bat'), ('launch-pc.bat', 'play-pc.bat'))}
 EXTERNAL_IMAGES = {}
@@ -231,8 +236,9 @@ def stage_portable(source, output, platform='unix'):
     source, output = Path(source).resolve(), Path(output).resolve()
     if source != (ROOT / 'baseq2').resolve() or output.parent == source:
         return
-    for package in sorted(source.glob('operation-*.pk3')):
-        shutil.copyfile(package, output.parent / package.name)
+    for name in MISSIONS:
+        shutil.copyfile(source / name, output.parent / name)
+    verify_demo(output.parent, output.name)
     # The music player streams Vorbis from disk rather than from archives.
     for track in sorted((source / 'music').glob('*.ogg')):
         destination = output.parent / 'music' / track.name
@@ -255,6 +261,8 @@ def main():
     a = p.parse_args()
     if a.verify:
         m, dependencies = verify_overlay(a.source, a.output)
+        if a.source.resolve() == (ROOT / 'baseq2').resolve() and a.output.parent.resolve() != a.source.resolve():
+            verify_demo(a.output.parent, a.output.name)
         print(f'Verified {len(m["files"])} packaged assets and {dependencies["image_references"]} model/sprite image references.')
         for dependency in dependencies['external_images']:
             print(f'External image: {dependency["model"]} -> {dependency["image"]}. {dependency["reason"]}')

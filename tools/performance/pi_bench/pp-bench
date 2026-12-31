@@ -225,7 +225,7 @@ def main():
         choice=input('Level name or number: ').strip();a.map=names[int(choice)-1] if choice.isdigit() and 1<=int(choice)<=len(names) else choice
     if not re.fullmatch(r'[A-Za-z0-9_/-]+',a.map) or '..' in a.map or a.map not in available:p.error('Unknown/invalid map. Use --list or --map-file FILE.bsp.')
     data=read_map(available[a.map]);ents=entities(data)
-    mode=a.mode if a.mode!='auto' else ('dm' if a.map in ('pp_sandbox2','pp_temple') or any(e.get('classname')=='info_player_deathmatch' for e in ents) and not any(e.get('classname')=='info_player_coop' for e in ents) else 'coop')
+    mode=a.mode if a.mode!='auto' else ('dm' if a.map == 'pp_sandbox2' or any(e.get('classname')=='info_player_deathmatch' for e in ents) and not any(e.get('classname')=='info_player_coop' for e in ents) else 'coop')
     presets=json.loads((HERE/'presets.json').read_text());qualities=('normal','low') if a.quality=='both' else (a.quality,)
     if a.scene:
         plan=json.loads(a.scene.read_text())

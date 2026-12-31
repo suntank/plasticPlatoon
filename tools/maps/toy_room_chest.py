@@ -4,7 +4,7 @@ from math import cos, pi, sin
 
 from PIL import Image, ImageDraw
 
-from generate_switchyard import face
+from brush_geometry import face
 from toy_room_shelves import Shelf
 
 

@@ -33,6 +33,7 @@ class ProjectileOverlayTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix='pp-projectile-overlay-test-')
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+        (self.root / 'tests/fixtures/maps').mkdir(parents=True)
         manifest_path = 'tools/assets/projectiles-manifest.json'
         manifest = json.loads((ROOT / manifest_path).read_text())
         files = [manifest_path, 'tools/assets/platoon.json']
@@ -46,7 +47,7 @@ class ProjectileOverlayTests(unittest.TestCase):
         self.original = {}
         specs = []
         for index, name in enumerate(('tank', 'helicopter')):
-            path = 'baseq2/operation-' + name + '-test.pk3'
+            path = 'tests/fixtures/maps/operation-' + name + '-test.pk3'
             entries = {ROCKET: b'previous rocket model', OLD_SKIN: b'old shared atlas',
                        'maps/range.bsp': bytes([index, 2, 3, 4]),
                        'sound/unrelated.wav': b'unrelated existing sound'}

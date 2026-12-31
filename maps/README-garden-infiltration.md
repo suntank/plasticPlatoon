@@ -3,7 +3,7 @@
 `pp_garden_infiltration` is Level 1. New Game starts in the Operation Sandstorm
 briefing room, and the Deploy door leads here after the General finishes.
 It is a mission version of `pp_garden`.
-The original Garden source and BSP are retained as a separate map. The mission
+The original standalone Garden is excluded from the demo. The mission
 source includes later manual terrain, cover and encounter edits; it retains
 the original player starts. The generator's initial additive version
 preserved all original brushes and entities, but regenerating would discard the

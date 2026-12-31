@@ -1,11 +1,11 @@
 {
   "schema": 1,
   "generator": "tools/assets/build_projectile_overlays.py",
-  "config_sha256": "fe53efc55a2122026d91c770aef5a0069df271e3239041ac29f6584ce5ed721a",
+  "config_sha256": "2d0286c569b6e409f6a999bcf88699e72f29560bded094d768a38a97a480c777",
   "projectile_manifest_sha256": "1126dfd644e469363e4f8daa1b5abe422cccfa400ec3342b814ad9b1c4c8c833",
   "archives": [
     {
-      "path": "baseq2/operation-tank-test.pk3",
+      "path": "tests/fixtures/maps/operation-tank-test.pk3",
       "bytes": 1263330,
       "sha256": "d37a3507dfbafba6b0e18c34ac143617696ba910508d159a573e6fe63023e71e",
       "members": 66,
@@ -23,7 +23,7 @@
       }
     },
     {
-      "path": "baseq2/operation-helicopter-test.pk3",
+      "path": "tests/fixtures/maps/operation-helicopter-test.pk3",
       "bytes": 655650,
       "sha256": "1876cc960d6d64c650cd2b1bb7efa9479643d160c12c10a97e5110b653864240",
       "members": 31,

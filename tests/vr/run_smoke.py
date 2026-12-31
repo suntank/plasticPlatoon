@@ -86,13 +86,14 @@ def mesa_device():
 
 def stage(path, *programs):
     for name in (*programs, "baseq2/game.so", "baseq2/plastic-platoon.pk3",
-                 "baseq2/operation-nightlight.pk3", "baseq2/operation-switchyard.pk3",
+                 "baseq2/operation-sandstorm-briefing.pk3", "baseq2/operation-tile-tide.pk3",
                  "baseq2/tuning/default.json"):
-        if not (RELEASE / name).is_file():
+        source = ROOT / 'tests/fixtures/maps' / Path(name).name if name.endswith('-test.pk3') else RELEASE / name
+        if not source.is_file():
             raise SystemExit(f"Missing release/{name}. Run make first.")
         dest = path / name
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(RELEASE / name, dest)
+        shutil.copy2(source, dest)
 
 
 @contextmanager
@@ -161,7 +162,7 @@ def check_frames(path, output, scoped=False, shop=False):
 
 def smoke(tmp, scenario, captures):
     vr = tmp / "release"
-    multiplayer = scenario == "switchyard"
+    multiplayer = scenario == "tile_tide"
     with ExitStack() as processes:
         if multiplayer:
             server, desktop = tmp / "server", tmp / "desktop"
@@ -174,7 +175,7 @@ def smoke(tmp, scenario, captures):
                     sock.bind(("127.0.0.1", 0))
                     ports.append(sock.getsockname()[1])
             host = processes.enter_context(launch(server, "q2ded", ports[0],
-                ["+set", "maxclients", "4", "+set", "deathmatch", "1", "+map", "pp_switchyard"]))
+                ["+set", "maxclients", "4", "+set", "deathmatch", "1", "+map", "pp_tile_tide"]))
             wait_for(host, server, "server initialization")
             connect = ["+connect", f"127.0.0.1:{ports[0]}"]
             pc = processes.enter_context(launch(desktop, "quake2", ports[1],
@@ -186,7 +187,7 @@ def smoke(tmp, scenario, captures):
             if scenario == "tank":
                 target = ["+set", "crosshair", "0", *target]
         else:
-            target, port = ["+map", "pp_bedroom"], 0
+            target, port = ["+map", "pp_sandstorm_briefing"], 0
 
         test = processes.enter_context(launch(vr, "quake2", port,
             [*CLIENT, "+set", "name", "VRuser", "+set", "vr_aim_hand", "1", *target]))
@@ -199,8 +200,8 @@ def smoke(tmp, scenario, captures):
             raise SystemExit(log)
         if multiplayer:
             wait_for(pc, desktop, "VRuser entered the game")
-        check_frames(vr, captures and captures / scenario, scoped=scenario == "bedroom", shop=multiplayer)
-        print("Switchyard crossplay" if multiplayer else scenario.title(), "VR smoke passed")
+        check_frames(vr, captures and captures / scenario, scoped=scenario == "briefing", shop=multiplayer)
+        print("Tile Tide crossplay" if multiplayer else scenario.title(), "VR smoke passed")
 
 
 def main():
@@ -221,9 +222,9 @@ def main():
         stage(tmp / "release", *(extras if args.vehicles else []))
         build_client(tmp)
         captures = args.capture_dir
-        smoke(tmp, "bedroom", captures)
+        smoke(tmp, "briefing", captures)
         if args.crossplay:
-            smoke(tmp, "switchyard", captures)
+            smoke(tmp, "tile_tide", captures)
         if args.vehicles:
             for vehicle in VEHICLES:
                 smoke(tmp, vehicle, captures)

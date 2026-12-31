@@ -50,8 +50,9 @@ def main():
     runtime = out / 'runtime'
     base = runtime / 'baseq2'
     base.mkdir(parents=True)
-    for filename in ('quake2', f'ref_{args.renderer}.so', 'baseq2/game.so', 'baseq2/' + RANGE):
+    for filename in ('quake2', f'ref_{args.renderer}.so', 'baseq2/game.so'):
         shutil.copy2(source / filename, runtime / filename)
+    shutil.copy2(ROOT / 'tests/fixtures/maps' / RANGE, base / RANGE)
     package = base / 'plastic-platoon.pk3'
     shutil.copy2(args.package or source / 'baseq2' / package.name, package)
     shutil.copytree(source / 'baseq2/tuning', base / 'tuning')

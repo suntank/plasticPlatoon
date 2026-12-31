@@ -4,14 +4,8 @@ Select **Multiplayer → Deathmatch → Toy Room** or run `exec toy_room_dm.cfg`
 The preset uses 20 frags, 10 minutes and farthest-spawn selection.
 For a solo inspection, load `map pp_playroom` in single-player mode.
 
-The [GameBird layout](README-playroom-gb.md) is now the official
-`pp_playroom`. Its picture books and letter blocks provide cover at floor
-level. The earlier layout with interactive sounds is preserved in Git at
-`52fc7b6`. The [first optimization](README-playroom-opt.md) is playable as
-`pp_playroom_opt`. Load `map pp_playroom_backup` for the
-[pre-optimization layout](source/pp_playroom_backup.map).
-When switching from the backup to a new bot match, run `disconnect`
-first to avoid a local reconnect loop.
+The optimized Game Bird layout is the official `pp_playroom`. The old
+geometry is used only for offline comparison in the verification suite.
 
 ## Edit and rebuild
 

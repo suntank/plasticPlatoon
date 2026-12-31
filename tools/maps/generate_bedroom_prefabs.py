@@ -13,7 +13,7 @@ from generate_bath_prefabs import (HEADER, bevel, block, bottle_shape,
 from generate_build_prefabs import prism
 from generate_garage_prefabs import finish, flat_ring, ring_band, slab
 from generate_sandkeep_materials import write_wal
-from generate_switchyard import box
+from brush_geometry import box
 from platoon_palette import load_palette
 
 CREAM = 'enamel'

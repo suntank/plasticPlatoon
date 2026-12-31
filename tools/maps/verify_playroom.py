@@ -13,13 +13,34 @@ from map_inventory import bsp_inventory
 from playroom_sounds import FILES as PLAYROOM_SOUNDS
 from toy_room_crossing import BELL
 from verify_sandkeep import BSP, PLAYER_MAXS, PLAYER_MINS, SOLID, parse_entities, vec
-from verify_temple import Collision
-from verify_toy_room import opaque
+from bsp_collision import Collision
+
 
 
 def placements(entities):
     return Counter((k['classname'], vec(k['origin'])) for k in (e['keys'] for e in entities)
                    if k['classname'].startswith(('info_player_', 'weapon_', 'ammo_', 'item_')))
+
+
+def opaque(bsp, node, bounds):
+    """Follow the renderer's conservative box test through the BSP."""
+    if node < 0:
+        # SOLID, excluding WINDOW and TRANSLUCENT.
+        return bsp.leaves[-1 - node][0] & (1 | 2 | 0x10000000) == 1
+    plane, front, back = bsp.nodes[node]
+    *normal, distance = bsp.planes[plane]
+    low = sum(v * bounds[i if v >= 0 else i + 3] for i, v in enumerate(normal))
+    high = sum(v * bounds[i + 3 if v >= 0 else i] for i, v in enumerate(normal))
+    if low >= distance:
+        return opaque(bsp, front, bounds)
+    if high < distance:
+        return opaque(bsp, back, bounds)
+    # At an axial split each child only needs to cover its side of the box.
+    above, below = list(bounds), list(bounds)
+    if 1 in normal:
+        axis = normal.index(1)
+        above[axis] = below[axis + 3] = distance
+    return opaque(bsp, front, above) and opaque(bsp, back, below)
 
 
 def check_cover(bsp, expected):
@@ -206,7 +227,7 @@ def check_routes(bsp, *, rocket=False):
 def verify(map_id, package, config, archives=(), *, occluders=52):
     member = f'maps/{map_id}.bsp'
     path = BASE / member
-    original = BSP(BASE / 'maps/pp_playroom_backup.bsp')
+    original = BSP(ROOT / 'tests/fixtures/maps/pp_playroom_backup.bsp')
     stats = bsp_inventory(path, require_release=True, require_full_vis=True)
     bsp = BSP(path)
     if len(bsp.faces) >= len(original.faces) or len(bsp.nodes) >= len(original.nodes):
@@ -239,4 +260,4 @@ def verify(map_id, package, config, archives=(), *, occluders=52):
 
 if __name__ == '__main__':
     verify('pp_playroom', 'operation-toy-room.pk3', 'toy_room_dm.cfg',
-           ('maps/pp_toy_room.bsp', 'maps/pp_playroom_backup.bsp'), occluders=64)
+           occluders=64)

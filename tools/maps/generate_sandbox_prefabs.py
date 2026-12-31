@@ -10,7 +10,7 @@ from generate_bath_prefabs import HEADER, bevel, block, bottle_shape, loft, oval
 from generate_build_prefabs import prism
 from generate_garage_prefabs import finish, flat_ring, ring_band, ring_sections, slab
 from generate_sandkeep_materials import write_wal
-from generate_switchyard import convex
+from brush_geometry import convex
 from platoon_palette import load_palette
 
 SAND = 'sandbox/kit_damp'
