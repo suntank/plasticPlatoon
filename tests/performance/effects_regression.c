@@ -97,6 +97,7 @@ const char *CL_PlayerADSPic(const clientinfo_t *ci, const char *pic) { (void)ci;
 struct image_s *CL_PlayerLinkedWeaponSkin(const clientinfo_t *owner, const clientinfo_t *source, int weapon) { (void)owner; (void)source; (void)weapon; return NULL; }
 struct sfx_s *S_RegisterSound(const char *name) { snprintf(last_sound_name,sizeof(last_sound_name),"%s",name); return (struct sfx_s *)(uintptr_t)1; }
 void CL_StartBriefingSubtitles(int sound_num) { (void)sound_num; }
+void CL_UpdateClawHint(cl_player_tips_t *tips, const player_state_t *ps) { (void)tips; (void)ps; }
 const pp_ladder_aim_t *CL_ViewLadderAim(int local_index) { (void)local_index; return NULL; }
 void SCR_DrawViewportLayout(char *layout, const frame_t *frame, int playernum, int left, int top, int width, int height) { (void)layout; (void)frame; (void)playernum; (void)left; (void)top; (void)width; (void)height; }
 void SCR_DrawCenterStringInRect(const char *str, int left, int top, int width, int height, float scale) { (void)str; (void)left; (void)top; (void)width; (void)height; (void)scale; }
