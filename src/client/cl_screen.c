@@ -366,6 +366,68 @@ SCR_CheckDrawPrimaryCenterStringInRect(int left, int top, int width, int height,
 	SCR_DrawCenterStringInRect(scr_centerstring, left, top, width, height, scale);
 }
 
+/* TV split events share the space between the objective and the vitals.
+ * Keep the text at native size and only back the area the words need. */
+static int
+SCR_TVEvent(const ss_viewport_t *hud, int top, const char *text, int rows, qboolean accent)
+{
+	int width = Q_min(hud->w, 8 * (int)strlen(text) + 8);
+	Draw_Fill(hud->x + (hud->w - width) / 2, top, width, rows * 10 + 2, PP_UI_SURFACE);
+	return SCR_PanelText(hud->x + 4, top + 2, hud->w - 8, 8, rows, text, accent);
+}
+
+int
+SCR_DrawTVSplitEvents(ss_local_player_t *slot, const ss_viewport_t *hud, int top)
+{
+	if (slot->menu_open) return 0;
+	/* Keep even a long briefing above the central sight. */
+	int limit = Q_clamp((hud->y + 76 - top) / 10, 1, 4);
+	int columns = (hud->w - 8) / 8;
+	float *remaining = slot->local_index ? &slot->centertime_off : &scr_centertime_off;
+	const char *text = slot->local_index ? slot->centerstring : scr_centerstring;
+	if (*remaining > 0) *remaining -= cls.rframetime;
+	if (*remaining > 0 && *text)
+	{
+		int rows = 0, length;
+		for (const char *line = text; *line; rows++)
+			line = SCR_CenterLine(line, columns, &length);
+		/* Long server announcements scroll through the same space. */
+		if (rows > limit)
+		{
+			float duration = scr_centertime && scr_centertime->value > 0 ? scr_centertime->value : 2.5f;
+			int skip = Q_clamp((int)((rows - limit + 1) * (1 - *remaining / duration)), 0, rows - limit);
+			while (skip-- > 0) text = SCR_CenterLine(text, columns, &length);
+			rows = limit;
+		}
+		return SCR_TVEvent(hud, top, text, rows, false);
+	}
+
+	/* The primary client has its own console. Fit the newest guest
+	 * notices first and display them in chronological order. */
+	if (!slot->local_index || !slot->notify_count) return 0;
+	float seconds = Cvar_VariableValue("con_notifytime");
+	int lifetime = (int)((seconds > 0 ? seconds : 3) * 1000);
+	int rows[SS_NOTIFY_LINES] = {0};
+	for (int i = slot->notify_count - 1; i >= 0 && limit > 0; --i)
+	{
+		const ss_notify_line_t *line = &slot->notify[i];
+		if (cls.realtime - line->time > lifetime) continue;
+		int length;
+		for (const char *p = line->text; *p && limit > 0; --limit)
+		{
+			p = SCR_CenterLine(p, columns, &length);
+			rows[i]++;
+		}
+	}
+	int bottom = 0;
+	for (int i = 0; i < slot->notify_count; ++i)
+	{
+		const ss_notify_line_t *line = &slot->notify[i];
+		if (rows[i]) bottom = SCR_TVEvent(hud, bottom ? bottom : top, line->text, rows[i], line->highlight);
+	}
+	return bottom;
+}
+
 static void
 SCR_CheckDrawCenterString(void)
 {
@@ -1856,16 +1918,14 @@ SCR_CampaignPerkArt(int id)
 }
 #undef LOADOUT_ART
 
-static void SCR_DrawClimbingClaw(const player_state_t *ps, int slot, int x, int y, int side);
-
 /* Each movement ability has its own status under the badges. The server
  * reports actual takeoff, landing and dash timers for this player. */
-static int
+static void
 SCR_DrawZombieMovement(const player_state_t *ps, int x, int y, int side)
 {
 	int perks = ps->stats[STAT_DM_PERKS];
 	int count = !!(perks & (1 << MUT_LUNGE)) + !!(perks & (1 << MUT_LEAP));
-	if (!count) return y;
+	if (!count) return;
 
 	int glyph = Q_min(Q_max(8, side / 3), (11 * side - 5 * count) / (12 * count));
 	int width = 12 * glyph + 4;
@@ -1910,11 +1970,12 @@ SCR_DrawZombieMovement(const player_state_t *ps, int x, int y, int side)
 		SCR_AddDirtyPoint(x + width - 1, y + height - 1);
 		x += width + 1;
 	}
-	return y + height + 1;
 }
 
-void
-SCR_DrawLoadoutHUD(const player_state_t *ps, int slot, int x, int y, float scale)
+/* A nonzero dock width keeps a TV split's badges and charge on a single
+ * baseline. All other displays retain the original wrapping and scale. */
+static void
+SCR_DrawLoadout(const player_state_t *ps, int slot, int x, int y, float scale, int dock)
 {
 	int ultimate = ps->stats[STAT_DM_ULTIMATE];
 	int perks = ps->stats[STAT_DM_PERKS];
@@ -1942,14 +2003,27 @@ SCR_DrawLoadoutHUD(const player_state_t *ps, int slot, int x, int y, float scale
 	if (split_panel) columns = 8;
 	if (handheld && equipped > 7) columns = equipped;
 
+	int pitch = side + gap;
+	if (dock)
+	{
+		int count = equipped;
+		for (unsigned bits = (unsigned short)ranks; bits; bits >>= 2)
+			count += !!(bits & 3);
+		/* Reserve the ultimate badge and a full twelve-character label,
+		 * even when a custom ruleset enables all ten perks. */
+		int free_width = dock - (ultimate ? pitch + 96 + 2 * gap : 0);
+		if (count) pitch = Q_min(pitch, free_width / count);
+	}
+	int badge = dock ? pitch - Q_max(1, pitch / 10) : side;
+
 	for (int id = 1; ranks && id < CP_COUNT; id++, ranks >>= 2)
 	{
 		int rank = ranks & 3;
 		if (!rank) continue;
-		Draw_StretchPic(x, y, side, side, SCR_CampaignPerkArt(id)->icon);
+		Draw_StretchPic(x, y + side - badge, badge, badge, SCR_CampaignPerkArt(id)->icon);
 		for (int j = 0; j < rank; j++)
-			Draw_Fill(x + j * side / 3, y + side - gap, side / 3 - 1, gap, PP_UI_BRASS);
-		x += side + gap;
+			Draw_Fill(x + j * badge / 3, y + side - gap, Q_max(1, badge / 3 - 1), gap, PP_UI_BRASS);
+		x += pitch;
 		drawn++;
 	}
 	qboolean zombie = PP_InfectedView(ps->stats);
@@ -1962,13 +2036,13 @@ SCR_DrawLoadoutHUD(const player_state_t *ps, int slot, int x, int y, float scale
 				x = left;
 				y += side + gap;
 			}
-			Draw_StretchPic(x, y, side, side, zombie ? mutation_art[i].icon : perk_art[i].icon);
-			x += side + gap;
+			Draw_StretchPic(x, y + side - badge, badge, badge, zombie ? mutation_art[i].icon : perk_art[i].icon);
+			x += pitch;
 			drawn++;
 		}
 	}
 	/* Larger server loadouts need a separate row for the meter. */
-	if (drawn > DM_MAX_PERKS && ultimate)
+	if (!dock && drawn > DM_MAX_PERKS && ultimate)
 	{
 		SCR_AddDirtyPoint(left, y);
 		SCR_AddDirtyPoint(x, y + side);
@@ -1987,15 +2061,15 @@ SCR_DrawLoadoutHUD(const player_state_t *ps, int slot, int x, int y, float scale
 		!ps->stats[STAT_SPECTATOR] && !ps->stats[STAT_CHASE] && ps->stats[STAT_HEALTH] > 0 &&
 		ps->pmove.pm_type == PM_NORMAL && !(ps->stats[STAT_LAYOUTS] & (3 | LAYOUT_QUARTERMASTER)))
 	{
-		int next = y + side + gap;
+		/* In TV splits the bottom row is occupied. Leave the line above
+		 * it available to scores, and stack movement timers above that. */
+		int next = dock ? y - 56 : y + side + gap;
 		if (handheld)
 		{
 			/* Use the space below the objective strip for ability timers. */
 			next = Q_max(next, SCR_SmallPanel(viddef.width) ? 88 : 4 + (int)(72 * scale) + 14);
 		}
-		next = SCR_DrawZombieMovement(ps, left, next, side);
-		if (CL_HasGrapple(ps) && !(perks & (1 << MUT_TENTACLES)))
-			SCR_DrawClimbingClaw(ps, slot, left, next, side);
+		SCR_DrawZombieMovement(ps, left, next, side);
 	}
 	if (!drawn && !ultimate) return;
 	if (ultimate > ULT_NONE && ultimate < (zombie ? ZULT_COUNT : ULT_COUNT))
@@ -2004,7 +2078,7 @@ SCR_DrawLoadoutHUD(const player_state_t *ps, int slot, int x, int y, float scale
 			zombie ? Z_UltimateDuration(ultimate) : DM_UltimateDuration(ultimate);
 		int charge = Q_clamp(ps->stats[STAT_DM_CHARGE], -duration, 100);
 		int percent = charge < 0 ? -charge * 100 / duration : charge;
-		int length = side * 4;
+		int length = dock ? 96 : side * 4;
 		int bar = Q_max(2, side / 4);
 		/* Keep the native 8px font intact on a 240px Game Bird screen. */
 		int glyph = Q_max(8, side / 3);
@@ -2064,6 +2138,21 @@ SCR_DrawLoadoutHUD(const player_state_t *ps, int slot, int x, int y, float scale
 }
 
 void
+SCR_DrawLoadoutHUD(const player_state_t *ps, int slot, int x, int y, float scale)
+{
+	SCR_DrawLoadout(ps, slot, x, y, scale, 0);
+}
+
+enum { TV_BADGE_SIZE = 20, TV_BOTTOM_GAP = 6, TV_WEAPON_SPACE = 48 };
+
+void
+SCR_DrawTVLoadout(const player_state_t *ps, int slot, const ss_viewport_t *hud)
+{
+	SCR_DrawLoadout(ps, slot, hud->x, hud->y + hud->h - TV_BOTTOM_GAP - TV_BADGE_SIZE,
+		TV_BADGE_SIZE / 24.f, hud->w - TV_WEAPON_SPACE);
+}
+
+void
 SCR_DrawGrenadeHUD(const player_state_t *ps, int right, int y, float scale)
 {
 	const char *icon = SCR_HUDStatIcon(ps->stats[STAT_GRENADE_ICON]);
@@ -2096,8 +2185,8 @@ SCR_DrawSpruesHUD(const player_state_t *ps, int right, int y, float scale, qbool
 		true, scale, compact ? Q_min(scale, Q_max(0.5f, scale * 0.5f)) : scale);
 }
 
-/* One line on a dark strip at the top of a view. */
-static void
+/* Return the actual height, including wrapped directions and trim. */
+static int
 SCR_DrawStrip(const char *label, int x, int y, int width, float scale)
 {
 	int len = strlen(label);
@@ -2120,28 +2209,29 @@ SCR_DrawStrip(const char *label, int x, int y, int width, float scale)
 			int n;
 			line = SCR_CenterLine(line, columns, &n);
 		}
-		if (!rows) return;
+		if (!rows) return 0;
 		int w = Q_min(width, len * glyph + 6);
 		x += (width - w) / 2;
 		int h = rows * (glyph + 2) + 2;
 		Draw_Fill(x, y, w, h, PP_UI_SURFACE);
 		Draw_Fill(x, y + h - 1, w, 1, PP_UI_BRASS);
 		SCR_PanelText(x + 3, y + 2, w - 6, glyph, rows, label, false);
-		return;
+		return h;
 	}
 	int glyph = Q_min((width - 8) / (len + 1), Q_max(6, (int)(8 * scale)));
-	if (glyph < 4) return;
+	if (glyph < 4) return 0;
 	int w = (len + 1) * glyph;
 	x += (width - w) / 2;
 	Draw_Fill(x, y, w, glyph * 3 / 2, PP_UI_SURFACE);
 	Draw_Fill(x, y + glyph * 3 / 2, w, 1, PP_UI_BRASS);
 	DrawStringScaled(x + glyph / 2, y + glyph / 4, label, glyph / 8.0f);
+	return glyph * 3 / 2 + 1;
 }
 
 static qboolean SCR_MatchStripHidden(const player_state_t *ps);
 
-/* False if there is nothing to say. */
-qboolean
+/* Zero when the view has no objective. */
+int
 SCR_DrawObjective(const player_state_t *ps, int x, int y, int width, float scale)
 {
 	const short *stats = ps->stats;
@@ -2150,7 +2240,7 @@ SCR_DrawObjective(const player_state_t *ps, int x, int y, int width, float scale
 	int seconds = stats[STAT_OBJECTIVE_TIME], target = -1;
 	char label[80];
 	if (!mode || scale <= 0 || (stats[STAT_LAYOUTS] &
-		(LAYOUT_DM_AWARDS | LAYOUT_QUARTERMASTER | LAYOUT_RESPAWN_SHOP)) || SCR_MatchStripHidden(ps)) return false;
+		(LAYOUT_DM_AWARDS | LAYOUT_QUARTERMASTER | LAYOUT_RESPAWN_SHOP)) || SCR_MatchStripHidden(ps)) return 0;
 	if (mode == MATCH_HILL)
 	{
 		static const char *names[] = {"OPEN", "GREEN", "RED", "CONTESTED"};
@@ -2189,7 +2279,7 @@ SCR_DrawObjective(const player_state_t *ps, int x, int y, int width, float scale
 	else if (state == ROUND_WAITING)
 		Q_strlcpy(label, stats[STAT_LAYOUTS] & LAYOUT_TEAM_DEATHMATCH ? "WAITING FOR BOTH TEAMS" : "WAITING FOR PLAYERS", sizeof(label));
 	else if (state == ROUND_OVER)
-		return false; /* One shared result is drawn above all player views. */
+		return 0; /* One shared result is drawn above all player views. */
 	else if (state == ROUND_COUNTDOWN)
 		Com_sprintf(label, sizeof(label), "ROUND STARTS IN %ds", seconds);
 	else if (mode == MATCH_ZOMBIES)
@@ -2229,8 +2319,7 @@ SCR_DrawObjective(const player_state_t *ps, int x, int y, int width, float scale
 			(int)strlen(label) * 8 <= width - 6);
 		Q_strlcat(label, va("%s%s%s", separate ? "\n" : "  ", direction, vertical), sizeof(label));
 	}
-	SCR_DrawStrip(label, x, y, width, scale);
-	return true;
+	return SCR_DrawStrip(label, x, y, width, scale);
 }
 
 void
@@ -2276,6 +2365,14 @@ SCR_DrawTeamScores(const player_state_t *ps, int x, int y, int width, float scal
 		x += card_widths[i] + gap;
 	}
 }
+
+static qboolean
+SCR_GameBirdPad(const ss_local_player_t *slot, qboolean gamepad)
+{
+	return gamepad && Key_IsGameBirdPad(slot ? slot->device_index - 2 : -1);
+}
+
+static const char *SCR_UseHint(const ss_local_player_t *slot, qboolean pad, qboolean jump);
 
 static qboolean
 SCR_UsingGameBirdControls(qboolean gamepad)
@@ -2330,7 +2427,8 @@ SCR_DrawRescueHUD(const player_state_t *ps, int local_player,
 			{
 				const ss_local_player_t *slot = local_player < 0 ? NULL : SS_GetSlot(local_player);
 				qboolean gamepad = slot ? slot->device_index >= 2 : Key_UsingGamepad();
-				hint = progress ? "REVIVING" :
+				hint = progress ? "REVIVING" : SCR_GameBirdPad(slot, gamepad) ?
+					va("Hold %s", SCR_UseHint(slot, gamepad, false)) :
 					(SCR_UsingGameBirdControls(gamepad) ? "HOLD MOD" : "HOLD USE");
 			}
 			break;
@@ -3126,12 +3224,14 @@ SCR_ShopCard(const quartermaster_panel_t *p, int x, int y, int w, int h, qboolea
 	SCR_PanelText(x, y + h - 10, w, 8, 1, pad ? "LB/RB Tabs A" : "A/D Tabs Enter", false);
 }
 
+#include "cl_tv_shop.inc"
+
 static void
 SCR_DrawQuartermasterPanel(const quartermaster_panel_t *panel, const cl_qm_purchase_t *purchase,
 	int left, int top, int width, int height, qboolean wide, qboolean gamepad,
 	const char *tiers, const char *weapon)
 {
-	if (SCR_SmallPanel(width) && (height < 220 || width < 224))
+	if (!SCR_TVMenu(width, height) && SCR_SmallPanel(width) && (height < 220 || width < 224))
 	{
 		SCR_ShopCard(panel, left, top, width, height, gamepad);
 		return;
@@ -3205,6 +3305,14 @@ SCR_DrawQuartermasterPanel(const quartermaster_panel_t *panel, const cl_qm_purch
 		{
 			portrait[0] = '\0';
 		}
+	}
+	if (SCR_TVMenu(width, height))
+	{
+		if (counting)
+			Com_sprintf(animated_balance, sizeof(animated_balance), "%d Sprues", SCR_QMPurchaseBalance(purchase));
+		SCR_TVShop(panel, left, top, width, height, gamepad,
+			counting ? animated_balance : panel->balance, portrait, tier_label);
+		return;
 	}
 	canvas.scale = fminf(width * (wide ? 0.59f : 1.0f) / 320.0f, height / 246.0f);
 	canvas.pixel_text = width >= 224 && width < 320 && height >= 234;
@@ -3826,6 +3934,8 @@ SCR_BagCard(int x, int y, int w, int h, int row, int series, int balance, int pe
 	if (seconds >= 0) SCR_PanelText(x, y + h - 10, w, 8, 1, va("%ds", seconds), true);
 }
 
+#include "cl_tv_bags.inc"
+
 static void
 SCR_QMBags(char *data, int left, int top, int width, int height, qboolean gamepad)
 {
@@ -3872,6 +3982,12 @@ SCR_QMBags(char *data, int left, int top, int width, int height, qboolean gamepa
 		total += count[i];
 	}
 	if (!Bag_ReadArmory(encoded, owned[BAG_WEAPON], guns)) return;
+	if (SCR_TVMenu(width, height))
+	{
+		SCR_TVBags(left, top, width, height, row, series, balance, pellets, owned,
+			equipped, guns, available, style, other, receipt, gamepad, seconds, field, total, count);
+		return;
+	}
 	if (SCR_SmallPanel(width) && (width < 224 || height < 220))
 	{
 		SCR_BagCard(left, top, width, height, row, series, balance, pellets, owned,
@@ -4161,7 +4277,7 @@ SCR_DMCenterText(const quartermaster_canvas_t *canvas, int center, int y, const 
 
 /* Round results share the whole display, like the match awards. They must
  * remain legible over death cameras, scoreboards and split-screen dividers. */
-static void
+static qboolean
 SCR_DrawRoundResult(void)
 {
 	const short *stats = cl.frame.playerstate.stats;
@@ -4170,7 +4286,7 @@ SCR_DrawRoundResult(void)
 		(mode != MATCH_ZOMBIES && mode != MATCH_SURVIVAL) ||
 		stats[STAT_OBJECTIVE] != ROUND_OVER ||
 		(stats[STAT_LAYOUTS] & (LAYOUT_DM_AWARDS | LAYOUT_QUARTERMASTER)))
-		return;
+		return false;
 
 	int winner = stats[STAT_OBJECTIVE_A+2];
 	int seconds = stats[STAT_OBJECTIVE_TIME];
@@ -4201,7 +4317,7 @@ SCR_DrawRoundResult(void)
 	}
 
 	float scale = fminf(viddef.width / 320.0f, viddef.height / 240.0f);
-	if (scale <= 0) return;
+	if (scale <= 0) return false;
 	quartermaster_canvas_t canvas = {
 		.x = (viddef.width - (int)(320 * scale)) / 2,
 		.y = (viddef.height - (int)(240 * scale)) / 2,
@@ -4220,7 +4336,7 @@ SCR_DrawRoundResult(void)
 		SCR_PanelText(4, y + 63, w - 8, 12, 1, va("NEXT ROUND IN %d", seconds), true);
 		for (int i = 0; i < 4; ++i)
 			Draw_Fill(w / 2 - 42 + 22*i, y + 85, 18, 4, i < seconds ? color : PP_UI_EDGE);
-		return;
+		return true;
 	}
 	SCR_QMFill(&canvas, 31, 56, 258, 81, 0);
 	SCR_QMFill(&canvas, 32, 57, 256, 78, PP_UI_SURFACE);
@@ -4234,6 +4350,7 @@ SCR_DrawRoundResult(void)
 	SCR_DMCenterText(&canvas, 160, 114, va("NEXT ROUND IN %d", seconds), 1, true);
 	for (int i = 0; i < 4; ++i)
 		SCR_QMFill(&canvas, 119 + i * 21, 127, 19, 2, i < seconds ? color : PP_UI_EDGE);
+	return true;
 }
 
 static const clientinfo_t *
@@ -5193,6 +5310,14 @@ SCR_DrawQuartermaster(char *layout, const frame_t *frame, const cl_qm_purchase_t
 	{
 		SCR_QMDrawTitle(left, top, width, height, quartermaster_intro.time);
 	}
+	/* Backdrop and fade cover every pixel. Inset only the menu at physical
+	 * screen edges, keeping the inner split boundaries available for text. */
+	const ss_viewport_t menu = SCR_GameBirdHUDViewport((ss_viewport_t){
+		.x = left, .y = top, .w = width, .h = height});
+	left = menu.x;
+	top = menu.y;
+	width = menu.w;
+	height = menu.h;
 	if (!strncmp(layout, range_award_prefix, sizeof(range_award_prefix) - 1))
 	{
 		SCR_DrawRangeAward(layout + sizeof(range_award_prefix) - 1,
@@ -5211,7 +5336,9 @@ SCR_DrawQuartermaster(char *layout, const frame_t *frame, const cl_qm_purchase_t
 
 	Draw_SetUIOpacity(SCR_QMFade((float)(elapsed - menu_delay) / menu_fade));
 	char *page = layout + sizeof(qm_layout_prefix) - 1;
-	if (!strncmp(page, "qmscores ", 9))
+	if (!strncmp(page, "qmscores ", 9) && SCR_TVMenu(width, height))
+		SCR_TVShopScores(page, left, top, width, height, gamepad);
+	else if (!strncmp(page, "qmscores ", 9))
 		SCR_QMScores(page, SCR_RangeCanvas(left, top, width, height), gamepad);
 	else
 		SCR_QMDrawMenu(page, purchase, left, top, width, height, wide, gamepad);
@@ -5227,9 +5354,27 @@ SCR_GameBirdStatIcon(const player_state_t *ps, int stat, const char *fallback)
 	return icon[0] ? icon : fallback;
 }
 
+/* TVs can crop the outer edges of a 480p image. Reserve five percent
+ * of the full display on each exposed edge, never at a split divider. */
+ss_viewport_t
+SCR_GameBirdHUDViewport(ss_viewport_t view)
+{
+	const char *tv = getenv("GAMEBIRD_TV_MODE");
+	if (!tv || strcmp(tv, "1") || viddef.width < 320)
+		return view;
+
+	const int dx = (viddef.width + 19) / 20;
+	const int dy = (viddef.height + 19) / 20;
+	if (view.x + view.w == viddef.width) view.w -= dx;
+	if (view.y + view.h == viddef.height) view.h -= dy;
+	if (!view.x) { view.x += dx; view.w -= dx; }
+	if (!view.y) { view.y += dy; view.h -= dy; }
+	return view;
+}
+
 static void
 SCR_DrawGameBirdStat(const player_state_t *ps, int column, int stat, int icon_stat,
-	const char *fallback, int color, int flash, float scale, int margin)
+	const char *fallback, int color, int flash, float scale, int bottom, const ss_viewport_t *hud)
 {
 	const char *icon = SCR_GameBirdStatIcon(ps, icon_stat, fallback);
 	int icon_w, icon_h, field_w, group_w, group_h, x, y;
@@ -5242,8 +5387,8 @@ SCR_DrawGameBirdStat(const player_state_t *ps, int column, int stat, int icon_st
 	field_w = (int)((3 * CHARACTER_WIDTH + 2) * scale);
 	group_w = field_w + (int)((icon_w + 2) * scale);
 	group_h = (int)((icon_h > 24 ? icon_h : 24) * scale);
-	x = (2 * column + 1) * viddef.width / 6 - group_w / 2;
-	y = viddef.height - margin - group_h;
+	x = hud->x + (2 * column + 1) * hud->w / 6 - group_w / 2;
+	y = bottom - group_h;
 	SCR_AddDirtyPoint(x, y);
 	SCR_AddDirtyPoint(x + group_w - 1, y + group_h - 1);
 
@@ -5260,12 +5405,13 @@ SCR_DrawGameBirdStat(const player_state_t *ps, int column, int stat, int icon_st
 }
 
 static void
-SCR_DrawGameBirdStats(void)
+SCR_DrawGameBirdStats(const ss_viewport_t *hud)
 {
 	const player_state_t *ps = &cl.frame.playerstate;
 	float scale = fminf(SCR_GetHUDScale(),
 		fminf(viddef.width / 320.0f, viddef.height / 240.0f));
-	int margin = 4;
+	const int left = hud->x + 4, right = hud->x + hud->w - 4;
+	const int top = hud->y + 4, bottom = hud->y + hud->h - 4;
 	int health_color, ammo_color;
 	const char *icon;
 	int icon_w, icon_h;
@@ -5280,40 +5426,40 @@ SCR_DrawGameBirdStats(void)
 	ammo_color = ps->stats[STAT_AMMO] > 5 ? 0 : (cl.frame.serverframe >> 2) & 1;
 	if (ps->pmove.pm_type == PM_VEHICLE || (ps->stats[STAT_LAYOUTS] & LAYOUT_HELICOPTER_PILOT))
 	{
-		SCR_DrawHUDStat(margin, viddef.height - margin - (int)(HUD_STAT_ICON_SIZE * scale), 0,
+		SCR_DrawHUDStat(left, bottom - (int)(HUD_STAT_ICON_SIZE * scale), 0,
 			"HULL", ps->stats[STAT_HEALTH], false, scale);
 	}
 	else
 	{
 		SCR_DrawGameBirdStat(ps, 0, STAT_HEALTH, STAT_HEALTH_ICON, "i_health",
-			health_color, 1, scale, margin);
+			health_color, 1, scale, bottom, hud);
 		SCR_DrawGameBirdStat(ps, 1, STAT_ARMOR, STAT_ARMOR_ICON, "i_jacketarmor",
-			0, 2, scale, margin);
+			0, 2, scale, bottom, hud);
 	}
 	if (ps->stats[STAT_AMMO] >= 0)
 	{
 		SCR_DrawGameBirdStat(ps, 2, STAT_AMMO, STAT_AMMO_ICON, "a_bullets",
-			ammo_color, 4, scale, margin);
+			ammo_color, 4, scale, bottom, hud);
 	}
-	SCR_DrawGrenadeHUD(ps, viddef.width - margin, margin, scale);
-	SCR_DrawSpruesHUD(ps, viddef.width - margin, margin + (int)(SCR_HUD_STAT_ROW_STEP * scale),
+	SCR_DrawGrenadeHUD(ps, right, top, scale);
+	SCR_DrawSpruesHUD(ps, right, top + (int)(SCR_HUD_STAT_ROW_STEP * scale),
 		scale, true);
 
 	/* Keep transient status information above the bottom row. */
 	if (ps->stats[STAT_TIMER] > 0)
 	{
 		icon = SCR_GameBirdStatIcon(ps, STAT_TIMER_ICON, "");
-		int timer_y = margin + (int)(SCR_HUD_STAT_ROW_STEP * scale);
-		SCR_DrawFieldScaled(margin, timer_y, 0, 2, ps->stats[STAT_TIMER], scale);
+		int timer_y = top + (int)(SCR_HUD_STAT_ROW_STEP * scale);
+		SCR_DrawFieldScaled(left, timer_y, 0, 2, ps->stats[STAT_TIMER], scale);
 		if (icon[0])
 		{
-			Draw_PicScaled(margin + (int)(36 * scale), timer_y, icon, scale);
+			Draw_PicScaled(left + (int)(36 * scale), timer_y, icon, scale);
 		}
 	}
 	if (ps->stats[STAT_PICKUP_STRING] > 0 && ps->stats[STAT_PICKUP_STRING] < MAX_CONFIGSTRINGS)
 	{
 		char text[64];
-		int columns = (viddef.width - 2 * margin) / (8 * scale);
+		int columns = (hud->w - 8) / (8 * scale);
 		Q_strlcpy(text, cl.configstrings[ps->stats[STAT_PICKUP_STRING]],
 			(size_t)Q_min(columns + 1, (int)sizeof(text)));
 		if (SCR_SmallPanel(viddef.width))
@@ -5325,7 +5471,7 @@ SCR_DrawGameBirdStats(void)
 			SCR_PanelText(4, y + 1, viddef.width - 8, glyph, rows, text, false);
 		}
 		else DrawStringScaled((viddef.width - (int)(strlen(text) * 8 * scale)) / 2,
-			viddef.height - margin - (int)(52 * scale), text, scale);
+			bottom - (int)(52 * scale), text, scale);
 	}
 	icon = SCR_GameBirdStatIcon(ps, STAT_HELPICON, "");
 	if (icon[0])
@@ -5334,13 +5480,13 @@ SCR_DrawGameBirdStats(void)
 		if (icon_w > 0 && icon_h > 0)
 		{
 			Draw_PicScaled((viddef.width - (int)(icon_w * scale)) / 2,
-				viddef.height - margin - (int)((icon_h + 38) * scale), icon, scale);
+				bottom - (int)((icon_h + 38) * scale), icon, scale);
 		}
 	}
 	icon = SCR_GameBirdStatIcon(ps, STAT_SELECTED_ICON, "");
 	if (icon[0])
 	{
-		Draw_PicScaled(margin, margin, icon, scale);
+		Draw_PicScaled(left, top, icon, scale);
 	}
 	if (!(ps->stats[STAT_SPECTATOR] && (ps->stats[STAT_LAYOUTS] & LAYOUT_DEATHMATCH)) &&
 		(ps->stats[STAT_FRAGS] || ps->stats[STAT_SPECTATOR]))
@@ -5355,7 +5501,7 @@ SCR_DrawGameBirdStats(void)
 			Draw_Fill(2, y, 4 + 8 * strlen(line), 12, PP_UI_SURFACE);
 			DrawStringScaled(4, y + 2, line, 1);
 		}
-		else DrawStringScaled(margin, viddef.height - margin - (int)(68 * scale), line, scale);
+		else DrawStringScaled(left, bottom - (int)(68 * scale), line, scale);
 	}
 }
 
@@ -5367,6 +5513,8 @@ static void
 SCR_DrawStats(void)
 {
 	qboolean panels = false;
+	const ss_viewport_t hud = SCR_GameBirdHUDViewport((ss_viewport_t){
+		.w = viddef.width, .h = viddef.height});
 
 	if (cls.state == ca_active && cl.refresh_prepped)
 	{
@@ -5383,10 +5531,10 @@ SCR_DrawStats(void)
 			/* Weapon, perks, ultimate and grenade count share the top row.
 			 * The second row has the timer and sprues in the corners. */
 			int row = (int)(SCR_HUD_STAT_ROW_STEP * badges);
-			badge_x = 4 + row;
-			badge_y = 4;
-			team_y = 4 + row;
-			objective_y = 4 + 2 * row;
+			badge_x = hud.x + 4 + row;
+			badge_y = hud.y + 4;
+			team_y = badge_y + row;
+			objective_y = badge_y + 2 * row;
 			if (SCR_SmallPanel(viddef.width))
 			{
 				/* Keep the entire score strip below both corner counters. */
@@ -5407,8 +5555,8 @@ SCR_DrawStats(void)
 				(ps->stats[STAT_LAYOUTS] & 1) && strstr(cl.layout, "client ");
 			if (!score_table)
 			{
-				SCR_DrawTeamScores(ps, 0, team_y, viddef.width, scale);
-				SCR_DrawObjective(ps, 0, objective_y, viddef.width, badges);
+				SCR_DrawTeamScores(ps, hud.x, team_y, hud.w, scale);
+				SCR_DrawObjective(ps, hud.x, objective_y, hud.w, badges);
 			}
 			const char *arrival = M_ArrivalLine();
 			if (arrival && !score_table)
@@ -5416,8 +5564,8 @@ SCR_DrawStats(void)
 				int strip = Q_max(6, (int)(8 * badges)) * 3 / 2 + Q_max(2, (int)(2 * badges));
 
 				if (SCR_SmallPanel(viddef.width)) strip = 28;
-				SCR_DrawStrip(arrival, 0, objective_y + (ps->stats[STAT_MATCH_MODE] ? strip : 0),
-					viddef.width, badges);
+				SCR_DrawStrip(arrival, hud.x, objective_y + (ps->stats[STAT_MATCH_MODE] ? strip : 0),
+					hud.w, badges);
 			}
 		}
 		if (ps->stats[STAT_LAYOUTS] & LAYOUT_RESPAWN_SHOP)
@@ -5425,7 +5573,7 @@ SCR_DrawStats(void)
 			/* Make room for the spawn controls in place of the health and ammo bar. */
 			if (!panels)
 			{
-				SCR_DrawSpruesHUD(ps, viddef.width - inset, inset, badges,
+				SCR_DrawSpruesHUD(ps, hud.x + hud.w - inset, hud.y + inset, badges,
 					scr_gamebird_hud && scr_gamebird_hud->value);
 			}
 			return;
@@ -5437,7 +5585,7 @@ SCR_DrawStats(void)
 	}
 	if (scr_gamebird_hud && scr_gamebird_hud->value)
 	{
-		SCR_DrawGameBirdStats();
+		SCR_DrawGameBirdStats(&hud);
 		return;
 	}
 	corner_bar_drawn = panels;
@@ -5763,9 +5911,14 @@ SCR_TipBindingKey(const ss_local_player_t *slot, qboolean gamepad,
 	int first = gamepad ? K_JOY_FIRST_BTN : 0;
 	int last = gamepad ? K_JOY_FIRST_BTN_ALT : K_JOY_FIRST_BTN;
 	int found = -1;
+	qboolean builtin = SCR_GameBirdPad(slot, gamepad);
 
 	for (int key = first; key < last; ++key)
 	{
+		/* The default profile also binds triggers and sticks for external pads. */
+		if (builtin && !((key >= K_BTN_SOUTH && key <= K_BTN_BACK) ||
+			key == K_BTN_START || (key >= K_SHOULDER_LEFT && key <= K_DPAD_RIGHT)))
+			continue;
 		const char *override = gamepad ? SS_PadBindingOverride(slot, key) : NULL;
 		const char *binding = override ? override : keybindings[key];
 
@@ -5790,7 +5943,7 @@ SCR_TipBindingKey(const ss_local_player_t *slot, qboolean gamepad,
 }
 
 static const char *
-SCR_TipKeyName(int key)
+SCR_TipKeyName(const ss_local_player_t *slot, int key)
 {
 	static char letter[2];
 #ifdef PP_VR
@@ -5801,7 +5954,7 @@ SCR_TipKeyName(int key)
 
 	if (key >= K_BTN_SOUTH && key <= K_BTN_NORTH)
 	{
-		const char *name = Key_KeynumToString_Joy(key);
+		const char *name = Key_KeynumToString_Joy(key, slot ? slot->device_index - 2 : -1);
 		return strncmp(name, "BTN_", 4) ? name : face_buttons[key - K_BTN_SOUTH];
 	}
 #endif
@@ -5827,12 +5980,95 @@ SCR_TipKeyName(int key)
 				letter[0] = key - 'a' + 'A';
 				return letter;
 			}
-			return key >= K_JOY_FIRST_BTN ? Key_KeynumToString_Joy(key) : Key_KeynumToString(key);
+			return key >= K_JOY_FIRST_BTN ? Key_KeynumToString_Joy(key, slot ? slot->device_index - 2 : -1) : Key_KeynumToString(key);
 	}
+}
+
+/* The handheld uses the modifier for Use, or modifier + Jump in a vehicle.
+ * Prefer a direct per-player Use binding when someone has assigned one. */
+static const char *
+SCR_UseHint(const ss_local_player_t *slot, qboolean pad, qboolean jump)
+{
+	int use = SCR_TipBindingKey(slot, pad, "+use", pad ? K_BTN_WEST : 'e');
+	if (SCR_GameBirdPad(slot, pad))
+	{
+		int mod = SCR_TipBindingKey(slot, pad, "+gb_modifier", K_BTN_NORTH);
+		if (mod >= 0 && (use < 0 || !SS_PadBindingOverride(slot, use)))
+		{
+			if (!jump)
+				return SCR_TipKeyName(slot, mod);
+			int up = SCR_TipBindingKey(slot, pad, "+moveup", K_BTN_EAST);
+			static char combo[48];
+			Com_sprintf(combo, sizeof(combo), "%s + %s", SCR_TipKeyName(slot, mod),
+				up < 0 ? "Jump" : SCR_TipKeyName(slot, up));
+			return combo;
+		}
+	}
+	else if (SCR_UsingGameBirdControls(pad))
+		return jump ? "Mod + B" : "Mod";
+	return use < 0 ? "Use" : SCR_TipKeyName(slot, use);
 }
 
 /* Keep the next destination above the sight line and optional actions
  * below it. Use the binding of the person standing at this station. */
+static void
+SCR_BasePrompt(char *prompt, size_t size, const frame_t *frame, const char *action)
+{
+	const ss_local_player_t *slot = NULL;
+	for (int i = 0; i < SS_MAX_LOCAL_PLAYERS; ++i)
+	{
+		const ss_local_player_t *s = SS_GetSlot(i);
+		if (s && s->active && frame == (i ? &s->frame : &cl.frame))
+		{
+			slot = s;
+			break;
+		}
+	}
+	qboolean pad = slot ? slot->device_index >= 2 : Key_UsingGamepad();
+	const char *use = SCR_UseHint(slot, pad, false);
+	Com_sprintf(prompt, size, "[%s] %s", use, action);
+}
+
+/* The barracks and firing range send a layout after the normal HUD.
+ * Draw their directions first so the vitals start below the last line.
+ * Keep interaction prompts clear of the bottom-left meter and weapon. */
+int
+SCR_DrawTVSplitHeader(char *layout, const frame_t *frame, const ss_viewport_t *hud)
+{
+	qboolean base = !strncmp(layout, "basehint ", 9);
+	if (!base && strncmp(layout, "rangehud ", 9)) return 0;
+	layout += 9;
+	int x = hud->x + 4, y = hud->y + 4, width = hud->w - 8;
+	int columns = (width - 12) / 8;
+	for (int i = 0; i < 2; ++i)
+	{
+		const char *line = COM_Parse(&layout);
+		int rows = (int)strlen(line) > columns ? 2 : 1;
+		if (!*line) continue;
+		int h = rows * 10 + 2;
+		Draw_Fill(x, y, width, h, PP_UI_SURFACE);
+		Draw_Fill(x, y, 2, h, PP_UI_BRASS);
+		SCR_TVWrap(x + 6, y + 2, width - 12, line, 1, rows, !i);
+		y += h;
+	}
+	if (base)
+	{
+		const char *action = COM_Parse(&layout);
+		if (*action)
+		{
+			char prompt[48];
+			SCR_BasePrompt(prompt, sizeof(prompt), frame, action);
+			int w = Q_min(width - TV_WEAPON_SPACE, (int)strlen(prompt) * 8 + 10);
+			int rows = (int)strlen(prompt) * 8 <= w - 10 ? 1 : 2;
+			int h = 10 * rows + 2;
+			int bottom = hud->y + hud->h - TV_BOTTOM_GAP - TV_BADGE_SIZE - 4;
+			Draw_Fill(x + 4, bottom - h, w, h, PP_UI_SURFACE);
+			SCR_TVWrap(x + 9, bottom - h + 2, w - 10, prompt, 1, rows, true);
+		}
+	}
+	return y - hud->y;
+}
+
 static void
 SCR_BaseHint(char *layout, const frame_t *frame, int left, int top, int width, int height)
 {
@@ -5850,58 +6086,39 @@ SCR_BaseHint(char *layout, const frame_t *frame, int left, int top, int width, i
 	SCR_QMText(&c, x + 8, 50, detail, 36, 1, false);
 	if (!*action)
 		return;
-
-	const ss_local_player_t *slot = NULL;
-	for (int i = 0; i < SS_MAX_LOCAL_PLAYERS; ++i)
-	{
-		const ss_local_player_t *s = SS_GetSlot(i);
-		if (s && s->active && frame == (i ? &s->frame : &cl.frame))
-		{
-			slot = s;
-			break;
-		}
-	}
-	qboolean pad = slot ? slot->device_index >= 2 : Key_UsingGamepad();
-	int key = SCR_TipBindingKey(slot, pad, "+use", pad ? K_BTN_WEST : 'e');
-	const char *use = SCR_UsingGameBirdControls(pad) ? "Mod" : key < 0 ? "Use" : SCR_TipKeyName(key);
-	Com_sprintf(prompt, sizeof(prompt), "[%s] %s", use, action);
+	SCR_BasePrompt(prompt, sizeof(prompt), frame, action);
 	w = Q_min(36, (int)strlen(prompt)) * 8 + 16;
 	x = (320 - w) / 2;
 	SCR_QMFill(&c, x, 164, w, 17, PP_UI_SURFACE);
 	SCR_QMText(&c, x + 8, 169, prompt, 36, 1, true);
 }
 
-/* Climbing Claw has no mutation slot. Show its own small status line
- * below the loadout, including when the player has no purchases. */
+/* Show a single short prompt in the player's tip area. Keep the regular
+ * tip queue intact so the first shop tip can follow it. */
 static void
-SCR_DrawClimbingClaw(const player_state_t *ps, int local_player, int x, int y, int side)
+SCR_DrawClawHint(int player, int x, int y, int w, int h, int inset)
 {
-	int ticks = ps->stats[STAT_CLIMBING_CLAW];
-	int flags = ps->pmove.pm_flags;
-	qboolean active = (flags & PMF_GRAPPLING) || ps->stats[STAT_GRAPPLE_FLIGHT];
-	char label[48];
-	if (ticks < 0)
-		Com_sprintf(label, sizeof(label), "Climbing Claw  %d.%ds", -ticks / 10, -ticks % 10);
-	else if (!active && ticks > 0)
-		Com_sprintf(label, sizeof(label), "Climbing Claw  %ds", (ticks + 9) / 10);
-	else
-	{
-		if (!active && (!(flags & PMF_ON_GROUND) || (flags & PMF_ON_LADDER) ||
-			(ps->stats[STAT_LAYOUTS] & LAYOUT_LADDER_GRAB)))
-			return;
-		const ss_local_player_t *slot = local_player < 0 ? NULL : SS_GetSlot(local_player);
-		qboolean pad = slot ? slot->device_index >= 2 : Key_UsingGamepad();
-		int key = SCR_TipBindingKey(slot, pad, "+use", pad ? K_BTN_WEST : 'e');
-		const char *use = SCR_UsingGameBirdControls(pad) ? "Mod + B" : key < 0 ? "Use" : SCR_TipKeyName(key);
-		Com_sprintf(label, sizeof(label), "%s  [%s]", active ? "Release Claw" : "Climbing Claw", use);
-	}
-	int len = strlen(label);
-	int glyph = Q_min(Q_max(8, side / 3), (10 * side - 4) / len);
-	int width = len * glyph + 4;
-	Draw_Fill(x, y, width, glyph + 4, PP_UI_SURFACE);
-	DrawStringScaled(x + 2, y + 2, label, glyph / 8.0f);
+	const ss_local_player_t *slot = SS_GetSlot(player);
+	qboolean pad = slot ? slot->device_index >= 2 : Key_UsingGamepad();
+	int key = SCR_TipBindingKey(slot, pad, "+use", pad ? K_BTN_WEST : 'e');
+	const char *use = pad && key >= 0 && SS_PadBindingOverride(slot, key) ?
+		SCR_TipKeyName(slot, key) : SCR_UseHint(slot, pad, true);
+	char text[96], lines[OVERLAY_LINES][OVERLAY_COLUMNS + 1];
+	int glyph = w >= 576 && h >= 360 ? 16 : 8;
+	int columns = Q_min(OVERLAY_COLUMNS, (w - 8) / glyph), longest;
+	if (columns < 8) return;
+	Com_sprintf(text, sizeof(text), "Climbing Claw  Hold %s", use);
+	int count = SCR_WrapOverlayText(text, columns, lines, &longest);
+	int width = longest * glyph + 8, height = count * (glyph + 2) + 2;
+	if (height > h) return;
+	x += (w - width) / 2;
+	y += Q_max(0, h - height - inset - 8);
+	Draw_Fill(x, y, width, height, PP_UI_SURFACE);
+	for (int i = 0; i < count; ++i)
+		DrawStringScaled(x + (width - (int)strlen(lines[i]) * glyph) / 2,
+			y + 2 + i * (glyph + 2), lines[i], glyph / 8.f);
 	SCR_AddDirtyPoint(x, y);
-	SCR_AddDirtyPoint(x + width - 1, y + glyph + 3);
+	SCR_AddDirtyPoint(x + width - 1, y + height - 1);
 }
 
 static void
@@ -5923,8 +6140,8 @@ SCR_DrawTankHUD(const player_state_t *ps, const ss_local_player_t *slot, const c
 		qboolean pad = slot ? slot->device_index >= 2 : Key_UsingGamepad();
 		int fire = SCR_TipBindingKey(slot, pad, "+attack", pad ? K_TRIG_RIGHT : K_MOUSE1);
 		int aim = SCR_TipBindingKey(slot, pad, "+ads", pad ? K_TRIG_LEFT : K_MOUSE2);
-		Q_strlcpy(keys[0], fire < 0 ? "Fire" : SCR_TipKeyName(fire), sizeof(keys[0]));
-		Com_sprintf(keys[1], sizeof(keys[1]), "Hold %s", aim < 0 ? "Aim" : SCR_TipKeyName(aim));
+		Q_strlcpy(keys[0], fire < 0 ? "Fire" : SCR_TipKeyName(slot, fire), sizeof(keys[0]));
+		Com_sprintf(keys[1], sizeof(keys[1]), "Hold %s", aim < 0 ? "Aim" : SCR_TipKeyName(slot, aim));
 		labels[1] = heat < 0 ? "MG COOLING" : "MACHINE GUN";
 		columns = Q_max(11, (int)Q_max(strlen(keys[0]), strlen(keys[1])));
 	}
@@ -6008,15 +6225,13 @@ SCR_DrawSpectatorHUD(void)
 	}
 
 	int key = SCR_TipBindingKey(NULL, gamepad, "+attack", gamepad ? K_TRIG_RIGHT : K_MOUSE1);
-	Com_sprintf(follow_hint, sizeof(follow_hint), "%s  %s", key < 0 ? "Fire" : SCR_TipKeyName(key),
+	Com_sprintf(follow_hint, sizeof(follow_hint), "%s  %s", key < 0 ? "Fire" : SCR_TipKeyName(NULL, key),
 		count == 4 ? "Free camera" : "Follow target");
 	if (count == 4)
 	{
 		key = SCR_TipBindingKey(NULL, gamepad, "+moveup", gamepad ? K_BTN_SOUTH : K_SPACE);
-		Com_sprintf(next_hint, sizeof(next_hint), "%s  Next target", key < 0 ? "Jump" : SCR_TipKeyName(key));
-		key = SCR_TipBindingKey(NULL, gamepad, "+use", gamepad ? K_BTN_WEST : 'e');
-		const char *use = SCR_UsingGameBirdControls(gamepad) ? "Mod" :
-			(key < 0 ? "Use" : SCR_TipKeyName(key));
+		Com_sprintf(next_hint, sizeof(next_hint), "%s  Next target", key < 0 ? "Jump" : SCR_TipKeyName(NULL, key));
+		const char *use = SCR_UseHint(NULL, gamepad, false);
 		Com_sprintf(view_hint, sizeof(view_hint), "%s  Change view", use);
 	}
 
@@ -6088,6 +6303,13 @@ void
 SCR_DrawVehicleHint(const player_state_t *ps, int local_player,
 	int x, int y, int w, int h, float scale)
 {
+	SCR_DrawVehicleHintAt(ps, local_player, x, y, w, h, scale, 0, 0);
+}
+
+void
+SCR_DrawVehicleHintAt(const player_state_t *ps, int local_player,
+	int x, int y, int w, int h, float scale, int fuel_right, int fuel_y)
+{
 	int layouts = ps->stats[STAT_LAYOUTS];
 	const ss_local_player_t *slot;
 	const char *hint;
@@ -6105,7 +6327,7 @@ SCR_DrawVehicleHint(const player_state_t *ps, int local_player,
 		int seconds = ps->stats[STAT_VEHICLE_SECONDS];
 		char timer[24];
 		Com_sprintf(timer, sizeof(timer), "REMAINING FUEL %d:%02d", seconds / 60, seconds % 60);
-		qboolean split_timer = SCR_SmallPanel(w) && h < 220 && ps->stats[STAT_MATCH_MODE];
+		qboolean split_timer = fuel_right || (SCR_SmallPanel(w) && h < 220 && ps->stats[STAT_MATCH_MODE]);
 		if (split_timer)
 			Com_sprintf(timer, sizeof(timer), "FUEL %d:%02d", seconds / 60, seconds % 60);
 		int length = (int)strlen(timer);
@@ -6113,8 +6335,14 @@ SCR_DrawVehicleHint(const player_state_t *ps, int local_player,
 		if (split_timer) glyph = 8;
 		text_width = length * glyph;
 		int left = x + (w - text_width) / 2, top = y + h / 4 - glyph / 2;
-		if (split_timer) top = y + 45;
-		if (SCR_SmallPanel(w) && h >= 220)
+		if (fuel_right)
+		{
+			/* In TV splits, share the name row opposite the player. */
+			left = fuel_right - text_width - 3;
+			top = fuel_y;
+		}
+		else if (split_timer) top = y + 45;
+		else if (SCR_SmallPanel(w) && h >= 220)
 		{
 			/* The objective may take two lines below the team totals. */
 			top = y + 4 + 2 * (int)(SCR_HUD_STAT_ROW_STEP * fminf(w / 320.f, h / 240.f))
@@ -6179,21 +6407,13 @@ SCR_DrawVehicleHint(const player_state_t *ps, int local_player,
 	{
 		slot = local_player < 0 ? NULL : SS_GetSlot(local_player);
 		qboolean gamepad = slot ? slot->device_index >= 2 : Key_UsingGamepad();
-		if (SCR_UsingGameBirdControls(gamepad))
-		{
-			hint = va("%s to %s", CL_GameBirdUseNeedsJump(ps) ? "Mod + B" : "Mod", action);
-		}
-		else
-		{
-			int use_key = SCR_TipBindingKey(slot, gamepad, "+use", gamepad ? K_BTN_WEST : 'e');
-			const char *use = use_key < 0 ? "Use" : SCR_TipKeyName(use_key);
+		const char *use = SCR_UseHint(slot, gamepad, CL_GameBirdUseNeedsJump(ps));
 #ifdef PP_VR
-			if (ps->pmove.pm_flags & PMF_ON_LADDER)
-				hint = va("Left Stick to climb   %s to let go", use);
-			else
+		if (ps->pmove.pm_flags & PMF_ON_LADDER)
+			hint = va("Left Stick to climb   %s to let go", use);
+		else
 #endif
 			hint = va("%s to %s", use, action);
-		}
 		if (ps->pmove.pm_type == PM_VEHICLE && !(layouts & LAYOUT_JEEP_DRIVER))
 		{
 			SCR_DrawTankHUD(ps, slot, hint, x, y, w, h, scale);
@@ -6215,7 +6435,8 @@ static const char *
 SCR_TipText(pp_tip_t tip, const ss_local_player_t *slot)
 {
 	qboolean gamepad = slot ? slot->device_index >= 2 : Key_UsingGamepad();
-	qboolean handheld = SCR_UsingGameBirdControls(gamepad);
+	qboolean builtin = SCR_GameBirdPad(slot, gamepad);
+	qboolean handheld = builtin || SCR_UsingGameBirdControls(gamepad);
 	int key, quick, modifier;
 
 	switch (tip)
@@ -6232,17 +6453,18 @@ SCR_TipText(pp_tip_t tip, const ss_local_player_t *slot)
 		case PP_TIP_AIM:
 			key = SCR_TipBindingKey(slot, gamepad, "+ads",
 				gamepad ? (handheld ? K_BTN_WEST : K_TRIG_LEFT) : K_MOUSE2);
-			return key >= 0 ? va("Hold %s to aim down sights.", SCR_TipKeyName(key)) :
+			return key >= 0 ? va("Hold %s to aim down sights.", SCR_TipKeyName(slot, key)) :
 				"Bind Aim Down Sights in Controls.";
 		case PP_TIP_QUICK_GRENADE:
 			key = SCR_TipBindingKey(slot, gamepad, "quickgrenade",
 				gamepad ? K_SHOULDER_RIGHT : 'g');
 			quick = SCR_TipBindingKey(slot, gamepad, "+gb_grenade", K_BTN_BACK);
-			if (quick >= 0 && (handheld || key < 0))
+			if (quick >= 0 && (key < 0 ||
+				(handheld && (!builtin || !SS_PadBindingOverride(slot, key)))))
 			{
 				key = quick;
 			}
-			return key >= 0 ? va("Press %s to quick-throw a grenade.", SCR_TipKeyName(key)) :
+			return key >= 0 ? va("Press %s to quick-throw a grenade.", SCR_TipKeyName(slot, key)) :
 				"Bind Quick Grenade in Controls.";
 		case PP_TIP_CYCLE_GRENADE:
 			key = SCR_TipBindingKey(slot, gamepad, "cyclegrenade", gamepad ? K_STICK_RIGHT : 'h');
@@ -6251,12 +6473,12 @@ SCR_TipText(pp_tip_t tip, const ss_local_player_t *slot)
 			if (quick >= 0 && modifier >= 0 && (handheld || key < 0))
 			{
 				char modifier_name[32];
-				Q_strlcpy(modifier_name, handheld && modifier == K_BTN_NORTH ? "MOD" :
-					SCR_TipKeyName(modifier), sizeof(modifier_name));
+				Q_strlcpy(modifier_name, !builtin && handheld && modifier == K_BTN_NORTH ? "MOD" :
+					SCR_TipKeyName(slot, modifier), sizeof(modifier_name));
 				return va("Hold %s and press %s to switch grenade types.",
-					modifier_name, SCR_TipKeyName(quick));
+					modifier_name, SCR_TipKeyName(slot, quick));
 			}
-			return key >= 0 ? va("Press %s to switch grenade types.", SCR_TipKeyName(key)) :
+			return key >= 0 ? va("Press %s to switch grenade types.", SCR_TipKeyName(slot, key)) :
 				"Bind Cycle Throwables in Controls.";
 		default:
 			return "";
@@ -6277,7 +6499,17 @@ SCR_DrawPlayerTip(cl_player_tips_t *tips, int slot_index,
 	unsigned int now = (unsigned int)cls.realtime;
 	int count, longest, card_w, card_h, x, y, text_y;
 
-	if (cls.key_dest != key_game || !tips->count || columns < 12)
+	if (cls.key_dest != key_game) return;
+	if (tips->claw_hint)
+	{
+		if (now - tips->zombie_spawned_at < 3000U)
+		{
+			SCR_DrawClawHint(slot_index, left, top, width, height, hud_inset);
+			return;
+		}
+		tips->claw_hint = false;
+	}
+	if (!tips->count || columns < 12)
 	{
 		return;
 	}
@@ -6961,7 +7193,10 @@ SCR_UpdateScreen(void)
 				SCR_DrawNet();
 			}
 
-			SCR_DrawRoundResult();
+			/* Give round results the same priority over the held scoreboard
+			 * and reconnect notices as the match winner. */
+			if (SCR_DrawRoundResult())
+				showing_winner = true;
 
 			if (scr_timegraph->value)
 			{

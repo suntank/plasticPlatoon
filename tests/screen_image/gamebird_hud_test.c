@@ -188,7 +188,8 @@ void Com_Printf(const char *fmt, ...) {}
 /* The vehicle hint names the +use key; the HUD tests run without bindings or local players. */
 char *keybindings[K_LAST];
 char *Key_KeynumToString(int keynum) { (void)keynum; return "E"; }
-char *Key_KeynumToString_Joy(int key) { (void)key; return "B"; }
+qboolean Key_IsGameBirdPad(int pad) { (void)pad; return false; }
+char *Key_KeynumToString_Joy(int key, int pad) { (void)key; return "B"; }
 qboolean Key_UsingGamepad(void) { return false; }
 ss_local_player_t *SS_GetSlot(int slot_index) { return slot_index == 1 ? &guest : NULL; }
 const char *SS_PadBindingOverride(const ss_local_player_t *slot, int key) { (void)slot; (void)key; return NULL; }
@@ -577,18 +578,21 @@ static void test_climbing_claw(void)
     ps->stats[STAT_HEALTH] = 125;
     ps->pmove.pm_flags = PMF_ON_GROUND;
     keybindings['f'] = "+use";
+    /* Only the temporary player tip may describe the claw. No permanent
+     * loadout row when idle, winding up, grappling, or cooling down. */
+    meter_label[0] = 0;
     SCR_DrawLoadoutHUD(ps, -1, 4, 32, .75f);
-    assert(!strcmp(meter_label, "Climbing Claw  [F]"));
+    assert(!meter_label[0]);
     ps->stats[STAT_CLIMBING_CLAW] = -7;
     SCR_DrawLoadoutHUD(ps, -1, 4, 32, .75f);
-    assert(strstr(meter_label, "0.7s"));
+    assert(!meter_label[0]);
     ps->stats[STAT_CLIMBING_CLAW] = 99;
     ps->pmove.pm_flags = PMF_GRAPPLING;
     SCR_DrawLoadoutHUD(ps, 1, 124, 152, .375f);
-    assert(!strcmp(meter_label, "Release Claw  [F]"));
+    assert(!meter_label[0]);
     ps->pmove.pm_flags = 0;
     SCR_DrawLoadoutHUD(ps, 1, 124, 152, .375f);
-    assert(!strcmp(meter_label, "Climbing Claw  10s"));
+    assert(!meter_label[0]);
     meter_label[0] = 0;
     ps->stats[STAT_DM_PERKS] = 1 << MUT_TENTACLES;
     SCR_DrawLoadoutHUD(ps, -1, 4, 32, .75f);
@@ -616,7 +620,7 @@ static void test_climbing_claw(void)
     SCR_DrawLoadoutHUD(ps, -1, 4, 32, .75f);
     assert(!strcmp(meter_label, "Lunge READY"));
     keybindings['f'] = NULL;
-    puts("Climbing Claw binding, windup, release, cooldown and Tentacles replacement passed");
+    puts("No persistent Climbing Claw HUD. Leap and Lunge timers passed");
 }
 
 static void test_tank_hud(void)
@@ -1202,8 +1206,47 @@ static void test_small_text(void)
     puts("Gamebird objectives, vehicle fuel, custom loadouts, range and mission text passed");
 }
 
+static void test_hdmi_safe_area(void)
+{
+    setup(640, 480);
+    assert(setenv("GAMEBIRD_TV_MODE", "0", 1) == 0);
+    SCR_DrawStats();
+    assert(icon_x[3] + 32 == 636 && icon_y[3] == 4);
+    assert(icon_y[0] + 32 == 476);
+
+    assert(setenv("GAMEBIRD_TV_MODE", "1", 1) == 0);
+    setup(640, 480);
+    SCR_DrawStats();
+    assert(icon_x[3] + 32 == 604 && icon_y[3] == 28);
+    assert(icon_y[0] + 32 == 452);
+    assert(icon_x[1] - icon_x[0] == 192 && icon_x[2] - icon_x[1] == 192);
+
+    /* Keep the divider fixed. Only the outer edges need the TV inset. */
+    for (int row = 0; row < 2; ++row)
+    {
+        ss_viewport_t full = {.y = 240 * row, .w = 640, .h = 240, .active = true};
+        ss_viewport_t safe = SCR_GameBirdHUDViewport(full);
+        assert(safe.x == 32 && safe.w == 576 && safe.h == 216);
+        assert(safe.y == (row ? 240 : 24) && safe.active);
+        assert(full.y == 240 * row && full.w == 640 && full.h == 240);
+        for (int column = 0; column < 2; ++column)
+        {
+            ss_viewport_t tile = {.x = 320 * column, .y = 240 * row, .w = 320, .h = 240};
+            tile = SCR_GameBirdHUDViewport(tile);
+            assert(tile.x == (column ? 320 : 32) && tile.w == 288);
+            assert(tile.y == safe.y && tile.h == safe.h);
+        }
+    }
+    setup(240, 240);
+    SCR_DrawStats();
+    assert(icon_y[3] == 4 && icon_x[3] + 24 == 236);
+    assert(unsetenv("GAMEBIRD_TV_MODE") == 0);
+    puts("HDMI HUD bounds and split dividers passed at 640x480");
+}
+
 int main(void)
 {
+    test_hdmi_safe_area();
     setup(240, 240);
     check_bounds = true;
     player_state_t current = {.gunindex = 1}, previous = current;

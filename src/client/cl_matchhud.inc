@@ -409,7 +409,7 @@ SCR_DrawMatchTable(char *layout, const player_state_t *ps, int playernum, const 
 }
 
 static int SCR_TipBindingKey(const ss_local_player_t *slot, qboolean gamepad, const char *command, int preferred);
-static const char *SCR_TipKeyName(int key);
+static const char *SCR_TipKeyName(const ss_local_player_t *slot, int key);
 
 /* The respawn hint is for screens without the panels, which say it themselves. */
 static qboolean match_panel_drawn;
@@ -473,7 +473,7 @@ SCR_MatchRespawnRow(const match_death_t *death, const player_state_t *ps, const 
 		int fire = SCR_TipBindingKey(slot, gamepad, "+attack", gamepad ? K_TRIG_RIGHT : K_MOUSE1);
 
 		Q_strlcpy(key, fire == K_MOUSE1 ? "LEFT CLICK" : fire == K_MOUSE2 ? "RIGHT CLICK" :
-			fire < 0 ? "FIRE" : SCR_TipKeyName(fire), key_size);
+			fire < 0 ? "FIRE" : SCR_TipKeyName(slot, fire), key_size);
 		Q_strlcpy(deed, "JUMP BACK IN", deed_size);
 	}
 }

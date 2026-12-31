@@ -17,6 +17,17 @@ if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ ! -d "$XDG_RUNTIME_DIR" ]; then
 fi
 export SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-KMSDRM}
 
+# Use a real TV timing. Asking KMS for the handheld's 240x240 mode on
+# HDMI provokes a failed modeset before the driver falls back to VGA.
+width=240
+height=240
+if [ -e /run/gamebird-tv-mode ]; then
+    export GAMEBIRD_TV_MODE=1
+    export AUDIODEV=hdmi:CARD=vc4hdmi,DEV=0
+    width=640
+    height=480
+fi
+
 # DRM card numbers can change across boots. Select the same physical output
 # as Game Bird, using its TV-mode marker and the panel's SPI device identity.
 if [ -z "${SDL_KMSDRM_DEVICE_INDEX:-}" ]; then
@@ -57,8 +68,8 @@ fi
 # Keep renderer selection/resolution early: SDL creates its context before
 # executing config files.
 exec "$game_dir/quake2" -datadir "$game_dir" -cfgdir "$config_dir" \
-    +set s_initsound 1 +set s_openal 0 +set s_sdldriver alsa \
+    +set s_initsound 1 +set s_openal 0 +set s_sdldriver alsa +set s_khz 48 \
     +set vid_renderer "${PLASTIC_PLATOON_RENDERER:-gl1}" \
     +set vid_fullscreen 1 +set r_mode -1 \
-    +set r_customwidth 240 +set r_customheight 240 \
+    +set r_customwidth "$width" +set r_customheight "$height" \
     +exec gamebird.cfg "$@"

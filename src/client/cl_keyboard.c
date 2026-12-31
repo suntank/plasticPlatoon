@@ -58,6 +58,7 @@ int key_repeats[K_LAST]; /* if > 1, it is autorepeating */
 qboolean keydown[K_LAST];
 static int key_event_gamepad_index = -1;
 static int key_input_gamepad = -1;
+static int key_menu_gamepad = -1;
 static qboolean gamepad_keydown[SS_MAX_LOCAL_PLAYERS][K_LAST];
 
 qboolean Cmd_IsComplete(const char *cmd);
@@ -901,11 +902,25 @@ Key_KeynumToString(int keynum)
 	return "<UNKNOWN KEYNUM>";
 }
 
-/*
- * Same as Key_KeynumToString(), but for joystick/gamepad buttons.
- */
+/* Use the SDL mapping, never the HUD size, to identify the physical layout.
+ * Menus can be driven by a different pad from the current player. */
+qboolean
+Key_IsGameBirdPad(int pad)
+{
+	if (pad == -1)
+	{
+		pad = cls.key_dest == key_menu && key_menu_gamepad >= 0 ?
+			key_menu_gamepad : key_input_gamepad;
+		if (pad < 0)
+			pad = 0;
+	}
+	const char *name = IN_GetDetectedGamepadName(pad);
+	return !strcmp(name, "GameBird Controls") || !strcmp(name, GAMEBIRD_SNES_PAD_NAME);
+}
+
+/* Display labels only. Key_KeynumToString still writes logical SDL bind names. */
 char *
-Key_KeynumToString_Joy(int key)
+Key_KeynumToString_Joy(int key, int pad)
 {
 	extern gamepad_labels_t joy_current_lbls;
 	const int lbl_style = (int)joy_current_lbls - 1;
@@ -925,6 +940,13 @@ Key_KeynumToString_Joy(int key)
 	char *touch = VR_TouchButtonName(key);
 	if (touch) return touch;
 #endif
+
+	if (key <= K_BTN_NORTH && Key_IsGameBirdPad(pad))
+	{
+		/* SDL A, B, X, Y on the GamePi13. */
+		static char *const physical[] = {"East", "South", "North", "West"};
+		return physical[key - K_BTN_SOUTH];
+	}
 
 	if (lbl_style < 0) // was SDL
 	{
@@ -1508,7 +1530,7 @@ CL_UltimateHint(int local_player)
 		{
 			return "BIND";
 		}
-		const char *name = Key_KeynumToString_Joy(key);
+		const char *name = Key_KeynumToString_Joy(key, slot ? slot->device_index - 2 : -1);
 		return !strcmp(name, "BTN_NORTH") ? "Y" : name;
 	}
 
@@ -1558,6 +1580,8 @@ Key_Event(int key, qboolean down, qboolean special)
 			return;
 		}
 		gamepad_keydown[key_event_gamepad_index][key] = down;
+		if (down && cls.key_dest == key_menu)
+			key_menu_gamepad = key_event_gamepad_index;
 
 		if (SS_IsLobbyActive() && cls.key_dest == key_menu)
 		{
@@ -1947,6 +1971,8 @@ void
 Key_SetInputGamepad(int gamepad_index)
 {
 	key_input_gamepad = gamepad_index;
+	if (cls.key_dest != key_menu)
+		key_menu_gamepad = -1;
 }
 
 qboolean
@@ -1976,6 +2002,8 @@ Key_ClearGamepadStates(int gamepad_index)
 		}
 	}
 	Key_SetEventGamepadIndex(previous_index);
+	if (key_menu_gamepad == gamepad_index)
+		key_menu_gamepad = -1;
 	if (key_input_gamepad == gamepad_index)
 	{
 		key_input_gamepad = -1;

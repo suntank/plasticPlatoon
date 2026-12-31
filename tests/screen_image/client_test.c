@@ -28,7 +28,8 @@ void DrawStringScaled(int x, int y, const char *s, float scale)
     Q_strlcat(tip_text, s, sizeof(tip_text));
 }
 char *Key_KeynumToString(int key) { return "Key"; }
-char *Key_KeynumToString_Joy(int key) { return key == K_BTN_WEST ? "X" : "Button"; }
+qboolean Key_IsGameBirdPad(int pad) { (void)pad; return false; }
+char *Key_KeynumToString_Joy(int key, int pad) { return key == K_BTN_WEST ? "X" : "Button"; }
 qboolean Key_UsingGamepad(void) { return gamepad_input; }
 
 static void parse(cl_screen_image_t *image, const char *pic, int w, int h, int duration)
@@ -117,6 +118,89 @@ static void test_player_tips(void)
     assert(!strcmp(tip_text, "Press Right Bumper to quick-throw a grenade."));
 }
 
+static const char *draw_tip(cl_player_tips_t *tips, int player)
+{
+    tip_text[0] = 0;
+    SCR_DrawPlayerTip(tips, player, 320, 240, 288, 216, 42);
+    if (tip_text[0]) assert(card_y >= 240 && card_y + card_h <= 456 - 42);
+    return tip_text;
+}
+
+static void test_claw_spawn(void)
+{
+    cl_player_tips_t host = {0}, guest = {0};
+    player_state_t ps = {0};
+    short *stats = ps.stats;
+    stats[STAT_MATCH_MODE] = MATCH_ZOMBIES;
+    stats[STAT_OBJECTIVE] = ROUND_LIVE;
+    stats[STAT_HEALTH] = 100;
+    ps.pmove.pm_flags = PMF_ON_GROUND;
+    cls.key_dest = key_game;
+    cls.realtime = 100;
+    keybindings['f'] = "+use";
+    SS_GetSlot(0)->device_index = 1;
+    SS_GetSlot(1)->device_index = 2;
+    SS_GetSlot(1)->profile.buttons[K_BTN_WEST - K_JOY_FIRST_BTN] = SS_PAD_USE;
+    CL_UpdateClawHint(&host, &ps);
+    assert(!*draw_tip(&host, 0)); /* Survivor */
+    stats[STAT_OBJECTIVE_A+1] = 1;
+    CL_UpdateClawHint(&host, &ps);
+    queue_tip(&host, PP_TIP_ZOMBIE_SHOP);
+    assert(!strcmp(draw_tip(&host, 0), "Climbing Claw  Hold F"));
+    assert(host.count == 1 && !host.visible);
+    cls.realtime = 2100;
+    CL_UpdateClawHint(&guest, &ps);
+    assert(!strcmp(draw_tip(&guest, 1), "Climbing Claw  Hold X"));
+    cls.realtime = 3099;
+    ps.pmove.pm_flags = 0;
+    CL_UpdateClawHint(&host, &ps);
+    assert(strstr(draw_tip(&host, 0), "Hold F"));
+    cls.realtime = 3100;
+    ps.pmove.pm_flags = PMF_ON_GROUND;
+    CL_UpdateClawHint(&host, &ps);
+    assert(strstr(draw_tip(&host, 0), "shop for both loadouts"));
+    assert(host.visible && host.started_at == 3100);
+    assert(strstr(draw_tip(&guest, 1), "Hold X"));
+    cls.realtime = 5100;
+    assert(!*draw_tip(&guest, 1));
+    stats[STAT_LAYOUTS] = LAYOUT_QUARTERMASTER;
+    CL_UpdateClawHint(&guest, &ps);
+    stats[STAT_LAYOUTS] = 0;
+    CL_UpdateClawHint(&guest, &ps);
+    assert(!*draw_tip(&guest, 1));
+
+    /* The two snapshots can arrive without a render between them. */
+    stats[STAT_HEALTH] = 0;
+    CL_UpdateClawHint(&guest, &ps);
+    stats[STAT_HEALTH] = 100;
+    CL_UpdateClawHint(&guest, &ps);
+    assert(strstr(draw_tip(&guest, 1), "Hold X"));
+    stats[STAT_CLIMBING_CLAW] = -8;
+    CL_UpdateClawHint(&guest, &ps);
+    assert(!*draw_tip(&guest, 1));
+    stats[STAT_CLIMBING_CLAW] = 0;
+    CL_UpdateClawHint(&guest, &ps);
+    assert(!*draw_tip(&guest, 1));
+    stats[STAT_OBJECTIVE] = ROUND_OVER;
+    CL_UpdateClawHint(&guest, &ps);
+    stats[STAT_OBJECTIVE] = ROUND_LIVE;
+    stats[STAT_DM_PERKS] = 1 << MUT_TENTACLES;
+    CL_UpdateClawHint(&guest, &ps);
+    assert(!*draw_tip(&guest, 1));
+    stats[STAT_DM_PERKS] = 0;
+    stats[STAT_SPECTATOR] = 1;
+    CL_UpdateClawHint(&guest, &ps);
+    assert(!*draw_tip(&guest, 1));
+    stats[STAT_SPECTATOR] = 0;
+    cls.realtime = INT_MAX - 500;
+    CL_UpdateClawHint(&guest, &ps);
+    cls.realtime = INT_MIN + 500;
+    assert(strstr(draw_tip(&guest, 1), "Hold X"));
+    cls.realtime = INT_MIN + 2500;
+    assert(!*draw_tip(&guest, 1));
+    puts("Claw spawn, 3s expiry, remaps, queue priority and independent zombie lives passed");
+}
+
 int main(void)
 {
     cl_screen_image_t primary = {0}, secondary = {0};
@@ -154,6 +238,7 @@ int main(void)
         assert(!primary.pic[0]);
     }
     test_player_tips();
+    test_claw_spawn();
     puts("Screen image and player tip parsing, viewport isolation, bindings and expiry passed");
     return 0;
 }

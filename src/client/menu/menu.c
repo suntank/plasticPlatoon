@@ -1198,7 +1198,7 @@ M_FindKeysForCommand(const char *command, int *twokeys, int scope)
 }
 
 static void
-M_CompactAppendBindingName(char *value, size_t size, int key, qboolean joy_names)
+M_CompactAppendBindingName(char *value, size_t size, int key, qboolean joy_names, int pad)
 {
 	const char *name = NULL;
 	if (key >= K_JOY_FIRST_BTN_ALT)
@@ -1214,6 +1214,11 @@ M_CompactAppendBindingName(char *value, size_t size, int key, qboolean joy_names
 		return;
 	}
 #endif
+	if (key >= K_BTN_SOUTH && key <= K_BTN_NORTH && Key_IsGameBirdPad(pad))
+	{
+		Q_strlcat(value, Key_KeynumToString_Joy(key, pad), size);
+		return;
+	}
 	switch (key)
 	{
 		case K_BTN_SOUTH: name = "A"; break;
@@ -1233,7 +1238,7 @@ M_CompactAppendBindingName(char *value, size_t size, int key, qboolean joy_names
 		case K_DPAD_DOWN: name = "D-PAD DOWN"; break;
 		case K_DPAD_LEFT: name = "D-PAD LEFT"; break;
 		case K_DPAD_RIGHT: name = "D-PAD RIGHT"; break;
-		default: name = joy_names ? Key_KeynumToString_Joy(key) : Key_KeynumToString(key); break;
+		default: name = joy_names ? Key_KeynumToString_Joy(key, pad) : Key_KeynumToString(key); break;
 	}
 	Q_strlcat(value, name, size);
 }
@@ -1251,11 +1256,11 @@ M_CompactBinding(const char *command, int group, qboolean joy_names, qboolean bi
 	}
 	if (keys[0] == -1) return "Unbound";
 	value[0] = '\0';
-	M_CompactAppendBindingName(value, sizeof(value), keys[0], joy_names);
+	M_CompactAppendBindingName(value, sizeof(value), keys[0], joy_names, -1);
 	if (keys[1] != -1)
 	{
 		Q_strlcat(value, " / ", sizeof(value));
-		M_CompactAppendBindingName(value, sizeof(value), keys[1], joy_names);
+		M_CompactAppendBindingName(value, sizeof(value), keys[1], joy_names, -1);
 	}
 	return value;
 }
@@ -1594,7 +1599,15 @@ GamepadMenu_StatusPrompt(menuframework_s *m)
 
 	if (Menu_IsCompact())
 	{
-		Menu_SetStatusBar(m, japanese_confirm ? "B: ASSIGN  Y: CLEAR" : "A: ASSIGN  Y: CLEAR");
+		if (Key_IsGameBirdPad(-1))
+		{
+			snprintf(m_gamepadbind_statusbar, sizeof(m_gamepadbind_statusbar), "%s: Assign  %s: Clear",
+				Key_KeynumToString_Joy(japanese_confirm ? K_BTN_EAST : K_BTN_SOUTH, -1),
+				Key_KeynumToString_Joy(K_BTN_NORTH, -1));
+			Menu_SetStatusBar(m, m_gamepadbind_statusbar);
+		}
+		else
+			Menu_SetStatusBar(m, japanese_confirm ? "B: ASSIGN  Y: CLEAR" : "A: ASSIGN  Y: CLEAR");
 		return;
 	}
 
@@ -1610,13 +1623,13 @@ GamepadMenu_StatusPrompt(menuframework_s *m)
 	}
 
 	snprintf(m_gamepadbind_statusbar, 64, "%s assigns, %s clears, %s exits",
-		Key_KeynumToString_Joy(btn_confirm),
+		Key_KeynumToString_Joy(btn_confirm, -1),
 #ifdef PP_VR
 		"Y",
 #else
-		Key_KeynumToString_Joy(K_BTN_NORTH),
+		Key_KeynumToString_Joy(K_BTN_NORTH, -1),
 #endif
-		Key_KeynumToString_Joy(btn_cancel));
+		Key_KeynumToString_Joy(btn_cancel, -1));
 
 	Menu_SetStatusBar(m, m_gamepadbind_statusbar);
 }
@@ -1692,7 +1705,7 @@ DrawControllerButtonBindingFunc(void *self)
 		int x;
 		const char *name;
 
-		name = Key_KeynumToString_Joy(keys[0]);
+		name = Key_KeynumToString_Joy(keys[0], -1);
 
 		Menu_DrawString(a->generic.x + a->generic.parent->x + RCOLUMN_OFFSET * scale,
 			a->generic.y + a->generic.parent->y, name);
@@ -1705,7 +1718,7 @@ DrawControllerButtonBindingFunc(void *self)
 					a->generic.y + a->generic.parent->y, "or");
 			Menu_DrawString(a->generic.x + a->generic.parent->x + 48 * scale + (x * scale),
 					a->generic.y + a->generic.parent->y,
-					Key_KeynumToString_Joy(keys[1]));
+					Key_KeynumToString_Joy(keys[1], -1));
 		}
 	}
 }
@@ -1760,6 +1773,8 @@ ControllerButtons_MenuDraw(void)
 {
 	Menu_AdjustCursor(&s_controller_buttons_menu, 1);
 	s_controller_buttons_menu.title = "GAMEPAD BUTTONS";
+	if (!menukeyitem_bind)
+		GamepadMenu_StatusPrompt(&s_controller_buttons_menu);
 	Menu_Draw(&s_controller_buttons_menu);
 }
 
@@ -1873,7 +1888,7 @@ DrawControllerAltButtonBindingFunc(void *self)
 		size_t x;
 		const char *name;
 
-		name = Key_KeynumToString_Joy(keys[0]);
+		name = Key_KeynumToString_Joy(keys[0], -1);
 
 		Menu_DrawString(a->generic.x + a->generic.parent->x + RCOLUMN_OFFSET * scale,
 				a->generic.y + a->generic.parent->y, name);
@@ -1886,7 +1901,7 @@ DrawControllerAltButtonBindingFunc(void *self)
 					a->generic.y + a->generic.parent->y, "or");
 			Menu_DrawString(a->generic.x + a->generic.parent->x + 48 * scale + (x * scale),
 					a->generic.y + a->generic.parent->y,
-					Key_KeynumToString_Joy(keys[1]));
+					Key_KeynumToString_Joy(keys[1], -1));
 		}
 	}
 }
@@ -1941,6 +1956,8 @@ ControllerAltButtons_MenuDraw(void)
 {
 	Menu_AdjustCursor(&s_controller_alt_buttons_menu, 1);
 	s_controller_alt_buttons_menu.title = "MODIFIER BUTTONS";
+	if (!menukeyitem_bind)
+		GamepadMenu_StatusPrompt(&s_controller_alt_buttons_menu);
 	Menu_Draw(&s_controller_alt_buttons_menu);
 }
 

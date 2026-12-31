@@ -207,6 +207,8 @@ typedef struct
 	int count;
 	qboolean visible;
 	unsigned int started_at;
+	qboolean zombie_alive, claw_hint;
+	unsigned int zombie_spawned_at;
 } cl_player_tips_t;
 
 typedef struct
@@ -220,6 +222,7 @@ void CL_ParseScreenImage(cl_screen_image_t *image, sizebuf_t *msg);
 void SCR_DrawScreenImageOverlay(const cl_screen_image_t *image,
 	int x, int y, int width, int height);
 void CL_ParsePlayerTip(cl_player_tips_t *tips, sizebuf_t *msg);
+void CL_UpdateClawHint(cl_player_tips_t *tips, const player_state_t *ps);
 void SCR_DrawPlayerTip(cl_player_tips_t *tips, int slot_index,
 	int left, int top, int width, int height, int hud_inset);
 void SCR_DrawDeathmatchAwards(char *layout, const frame_t *frame, int left, int top, int width, int height);
@@ -811,7 +814,9 @@ typedef enum
 } gamepad_labels_t;
 
 char *Key_KeynumToString (int keynum);
-char *Key_KeynumToString_Joy (int key);
+/* Pad -1 follows the active input device. Split-screen callers pass the slot's pad. */
+qboolean Key_IsGameBirdPad(int pad);
+char *Key_KeynumToString_Joy(int key, int pad);
 
 int CL_MaxClients(void);
 void CL_WriteDemoMessage (void);

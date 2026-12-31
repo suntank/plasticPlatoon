@@ -94,6 +94,10 @@ typedef struct
 	qboolean black_fill;
 } ss_viewport_t;
 
+ss_viewport_t SCR_GameBirdHUDViewport(ss_viewport_t view);
+void SCR_DrawTVLoadout(const player_state_t *ps, int slot, const ss_viewport_t *hud);
+int SCR_DrawTVSplitHeader(char *layout, const frame_t *frame, const ss_viewport_t *hud);
+
 typedef struct
 {
 	qboolean valid;
@@ -216,6 +220,10 @@ typedef struct
 	ss_player_profile_t profile;
 	ss_profile_menu_t profile_menu;
 } ss_local_player_t;
+
+int SCR_DrawTVSplitEvents(ss_local_player_t *slot, const ss_viewport_t *hud, int top);
+void SCR_DrawVehicleHintAt(const player_state_t *ps, int local_player,
+	int x, int y, int w, int h, float scale, int fuel_right, int fuel_y);
 
 typedef struct
 {

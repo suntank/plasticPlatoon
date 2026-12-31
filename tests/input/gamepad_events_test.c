@@ -20,6 +20,7 @@ static int menu_events[SS_MAX_LOCAL_PLAYERS + 1], last_menu_key;
 static int starts[SS_MAX_LOCAL_PLAYERS], commands;
 static char command_text[2048];
 
+const char *IN_GetDetectedGamepadName(int pad) { return pad == 3 ? "GameBird Controls" : "Gamepad"; }
 int Sys_Milliseconds(void) { return 1; }
 void Cbuf_AddText(char *text)
 {
@@ -417,6 +418,14 @@ static void test_primary_profile_binding(void)
 
 int main(void)
 {
+    cls.key_dest = key_menu;
+    event(3, K_BTN_SOUTH, true);
+    event(3, K_BTN_SOUTH, false);
+    assert(!strcmp(Key_KeynumToString_Joy(K_BTN_WEST, -1), "North"));
+    event(2, K_BTN_SOUTH, true);
+    event(2, K_BTN_SOUTH, false);
+    assert(!strcmp(Key_KeynumToString_Joy(K_BTN_WEST, -1), "X"));
+    memset(menu_events, 0, sizeof(menu_events));
     test_lobby();
     test_lobby_confirm_boundary();
     test_session();

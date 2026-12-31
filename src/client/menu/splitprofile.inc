@@ -268,7 +268,9 @@ void
 M_SplitProfile_Draw(const ss_local_player_t *slot, int x, int y, int w, int h)
 {
 	const ss_profile_menu_t *menu = &slot->profile_menu;
-	float scale = Q_max(1.0f, Q_min(w / 245.0f, h / 155.0f));
+	const char *tv = getenv("GAMEBIRD_TV_MODE");
+	qboolean tv_pixels = tv && !strcmp(tv, "1") && w >= 240 && h >= 180;
+	float scale = tv_pixels ? 2.0f : Q_max(1.0f, Q_min(w / 245.0f, h / 155.0f));
 	int glyph = (int)ceilf(8 * scale);
 	int inset = Q_max(4, glyph / 2);
 	int content_width = Q_min(w, 44 * glyph);
@@ -329,7 +331,7 @@ M_SplitProfile_Draw(const ss_local_player_t *slot, int x, int y, int w, int h)
 	{
 		int row = mappings ? menu->mapping : menu->row;
 		int rows = mappings ? SPLIT_MAPPINGS_ROWS : SPLIT_PROFILE_ROWS;
-		int row_height = Q_clamp((footer - top) / rows, glyph + 1, 2 * glyph);
+		int row_height = Q_clamp((footer - top) / rows, glyph + (tv_pixels ? 6 : 1), 2 * glyph);
 		int visible = Q_min(rows, (footer - top) / row_height);
 		int first = Q_clamp(row - visible / 2, 0, rows - visible);
 		qboolean two_columns = width >= 25 * glyph;
@@ -350,7 +352,7 @@ M_SplitProfile_Draw(const ss_local_player_t *slot, int x, int y, int w, int h)
 					int key = SS_PadActionKey(slot, SS_PAD_FIRE + i);
 					if (key >= 0)
 					{
-						M_CompactAppendBindingName(button, sizeof(button), key, true);
+						M_CompactAppendBindingName(button, sizeof(button), key, true, slot->device_index - 2);
 					}
 					value = button[0] ? button : "--";
 				}
@@ -380,7 +382,8 @@ M_SplitProfile_Draw(const ss_local_player_t *slot, int x, int y, int w, int h)
 			else if (value && row == i && connected && !menu->capture &&
 				cls.realtime >= menu->notice_until)
 			{
-				SplitScreenLobby_DrawText(left, footer, width, value, scale, false);
+				SplitScreenLobby_DrawText(left, footer, width, value,
+					tv_pixels && strlen(value) * glyph > (size_t)width ? 1 : scale, false);
 			}
 			if (i == first && first > 0)
 			{
@@ -393,7 +396,8 @@ M_SplitProfile_Draw(const ss_local_player_t *slot, int x, int y, int w, int h)
 		}
 		if (menu->capture)
 		{
-			hint = width >= 28 * glyph ? "Press button / Start cancels" : "Press button";
+			hint = width >= 28 * glyph ? "Press button / Start cancels" :
+				tv_pixels ? "Start to cancel" : "Press button";
 		}
 	}
 
@@ -407,7 +411,8 @@ M_SplitProfile_Draw(const ss_local_player_t *slot, int x, int y, int w, int h)
 	}
 	if (hint)
 	{
-		SplitScreenLobby_DrawText(left, footer, width, hint, scale, true);
+		SplitScreenLobby_DrawText(left, footer, width, hint,
+			tv_pixels && strlen(hint) * glyph > (size_t)width ? 1 : scale, true);
 	}
 }
 

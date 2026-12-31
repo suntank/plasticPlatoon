@@ -75,6 +75,25 @@ CL_ParsePlayerTip(cl_player_tips_t *tips, sizebuf_t *msg)
 	tips->queue[tips->count++] = tip;
 }
 
+/* Track each local life on valid snapshots, even while a menu hides the HUD.
+ * Landing, closing the shop and finishing a cooldown are not new spawns. */
+void
+CL_UpdateClawHint(cl_player_tips_t *tips, const player_state_t *ps)
+{
+	const short *stats = ps->stats;
+	qboolean alive = PP_InfectedView(stats) && stats[STAT_OBJECTIVE] == ROUND_LIVE &&
+		stats[STAT_HEALTH] > 0 && !stats[STAT_CHASE] && !stats[STAT_SPECTATOR];
+	if (alive && !tips->zombie_alive)
+	{
+		tips->zombie_spawned_at = (unsigned int)cls.realtime;
+		tips->claw_hint = true;
+	}
+	tips->zombie_alive = alive;
+	if (!alive || (stats[STAT_DM_PERKS] & (1 << MUT_TENTACLES)) || !CL_HasGrapple(ps) ||
+		stats[STAT_CLIMBING_CLAW] || stats[STAT_GRAPPLE_FLIGHT] || (ps->pmove.pm_flags & PMF_GRAPPLING))
+		tips->claw_hint = false;
+}
+
 static const char *svc_strings[] = {
 	"svc_bad",
 
@@ -958,6 +977,7 @@ CL_ParseFrame(void)
 	{
 		const player_state_t *ps = &cl.frame.playerstate;
 
+		CL_UpdateClawHint(&cl.player_tips, ps);
 		CL_RecordViewOffsets(&cl.view_offsets, ps, cls.realtime, cl.serverframetime);
 		if (!cl.view_offsets.valid || (ps->pmove.pm_flags & PMF_TIME_TELEPORT))
 			cl.view_sway.valid = false;

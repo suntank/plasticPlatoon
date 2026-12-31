@@ -899,24 +899,41 @@ qboolean IN_NumpadIsOn()
 
 /* ------------------------------------------------------------------ */
 
+static const int menu_stick_keys[] = {K_LEFTARROW, K_RIGHTARROW, K_UPARROW, K_DOWNARROW};
+
+/* A stick tilt is one menu press, even when the controller streams samples
+ * every frame. Use a lower threshold to release so jitter near the initial
+ * threshold cannot re-arm the direction. Keep the latch per controller. */
+static void
+IN_MenuStickAxis(int pad, int axis, int value)
+{
+	int first;
+	if (axis == SDL_CONTROLLER_AXIS_LEFTX)
+		first = 0;
+	else if (axis == SDL_CONTROLLER_AXIS_LEFTY)
+		first = 2;
+	else
+		return;
+
+	for (int direction = first; direction < first + 2; ++direction)
+	{
+		qboolean *held = &left_stick[pad][direction];
+		int distance = direction == first ? -value : value;
+		IN_VirtualKeyEvent(menu_stick_keys[direction], held,
+			distance > (*held ? 10240 : 16896), pad);
+	}
+}
+
 /* Axis events can occur while the setup menu owns input. Sample again on
  * every gameplay frame so starting/resuming with a held stick is reliable. */
 static void
 IN_UpdateGamepadAxes(void)
 {
-	static const int menu_keys[] = {K_LEFTARROW, K_RIGHTARROW, K_UPARROW, K_DOWNARROW};
 	int i;
 
 	joystick_left_x = joystick_left_y = joystick_right_x = joystick_right_y = 0;
-	if (cls.key_dest != key_game || cl_paused->value)
+	if (cls.key_dest == key_menu)
 	{
-		for (i = 0; i < SS_MAX_LOCAL_PLAYERS; ++i)
-		{
-			for (int direction = 0; direction < ARRLEN(menu_keys); ++direction)
-			{
-				IN_VirtualKeyEvent(menu_keys[direction], &left_stick[i][direction], false, i);
-			}
-		}
 		return;
 	}
 
@@ -927,10 +944,14 @@ IN_UpdateGamepadAxes(void)
 		{
 			continue;
 		}
-		/* Release menu stick events once this controller returns to gameplay. */
-		for (int direction = 0; direction < ARRLEN(menu_keys); ++direction)
+		/* Release menu stick events only when this controller leaves its menu. */
+		for (int direction = 0; direction < ARRLEN(menu_stick_keys); ++direction)
 		{
-			IN_VirtualKeyEvent(menu_keys[direction], &left_stick[i][direction], false, i);
+			IN_VirtualKeyEvent(menu_stick_keys[direction], &left_stick[i][direction], false, i);
+		}
+		if (cls.key_dest != key_game || cl_paused->value)
+		{
+			continue;
 		}
 		left_x = SDL_GameControllerGetAxis(registered_controllers[i], SDL_CONTROLLER_AXIS_LEFTX);
 		left_y = SDL_GameControllerGetAxis(registered_controllers[i], SDL_CONTROLLER_AXIS_LEFTY);
@@ -1306,22 +1327,7 @@ IN_Update(void)
 				if (cls.key_dest == key_menu ||
 					SS_IsMenuInputActiveForDevice(gamepad_index + 2))
 				{
-					switch (event.caxis.axis)
-					{
-						case SDL_CONTROLLER_AXIS_LEFTX:
-							IN_VirtualKeyEvent(K_LEFTARROW, &left_stick[gamepad_index][0],
-								axis_value < -16896, gamepad_index);
-							IN_VirtualKeyEvent(K_RIGHTARROW, &left_stick[gamepad_index][1],
-								axis_value > 16896, gamepad_index);
-							break;
-
-						case SDL_CONTROLLER_AXIS_LEFTY:
-							IN_VirtualKeyEvent(K_UPARROW, &left_stick[gamepad_index][2],
-								axis_value < -16896, gamepad_index);
-							IN_VirtualKeyEvent(K_DOWNARROW, &left_stick[gamepad_index][3],
-								axis_value > 16896, gamepad_index);
-							break;
-					}
+					IN_MenuStickAxis(gamepad_index, event.caxis.axis, axis_value);
 				}
 				break;
 			}
@@ -2399,6 +2405,40 @@ IN_InitGyro(void)
 	IN_GYRO_UpdateCalibration(accel_magnitude, gyro_offset);
 }
 
+/* The 081f:e401 pad has no entry in the Game Bird SDL2 database. SDL sees
+ * a joystick with X/Y direction switches and two unused buttons. Use the
+ * actual GUID so revisions and identical pads work without guessing a CRC.
+ * Keep the same logical keys as gamebird.cfg, including A for confirm/fire,
+ * X for aim and Y for modifier. Existing SDL mappings take precedence. */
+static SDL_bool
+IN_IsMappedController(int index, SDL_Joystick *joystick)
+{
+	if (SDL_IsGameController(index))
+	{
+		return SDL_TRUE;
+	}
+#if SDL_VERSION_ATLEAST(2, 0, 6)
+	if (SDL_JoystickGetVendor(joystick) == 0x081f &&
+		SDL_JoystickGetProduct(joystick) == 0xe401 &&
+		SDL_JoystickNumAxes(joystick) == 2 &&
+		SDL_JoystickNumHats(joystick) == 0 &&
+		SDL_JoystickNumButtons(joystick) == 10)
+	{
+		char guid[33], mapping[256];
+		SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(joystick), guid, sizeof(guid));
+		snprintf(mapping, sizeof(mapping), "%s," GAMEBIRD_SNES_PAD_NAME ","
+			"a:b1,b:b2,x:b0,y:b3,leftshoulder:b4,rightshoulder:b5,"
+			"back:b8,start:b9,dpup:-a1,dpdown:+a1,dpleft:-a0,dpright:+a0,", guid);
+		if (SDL_GameControllerAddMapping(mapping) >= 0)
+		{
+			return SDL_IsGameController(index);
+		}
+		Com_Printf("SDL adapter mapping failed: %s.\n", SDL_GetError());
+	}
+#endif
+	return SDL_FALSE;
+}
+
 /*
  * Game Controller
  */
@@ -2559,7 +2599,7 @@ IN_Controller_Init(qboolean notify_user)
 
 		Com_Printf ("Buttons = %d, Axes = %d, Hats = %d\n", SDL_JoystickNumButtons(joystick),
 			SDL_JoystickNumAxes(joystick), SDL_JoystickNumHats(joystick));
-		is_controller = SDL_IsGameController(i);
+		is_controller = IN_IsMappedController(i, joystick);
 
 		if (!is_controller)
 		{

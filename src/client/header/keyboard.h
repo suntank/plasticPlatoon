@@ -294,6 +294,9 @@ void Key_SetEventGamepadIndex(int gamepad_index);
 int Key_GetEventGamepadIndex(void);
 void Key_SetInputGamepad(int gamepad_index);
 qboolean Key_UsingGamepad(void);
+/* Unique to the engine's 081f:e401 mapping. User SDL profiles keep their
+ * own device name and labels. */
+#define GAMEBIRD_SNES_PAD_NAME "Game Bird SNES 081f e401"
 void Key_ClearGamepadStates(int gamepad_index);
 void Key_Init(void);
 void Key_Shutdown(void);

@@ -43,7 +43,7 @@ with working zram swap and the service unmasked; the second update required
 no swap workaround. Persistent swap settings were not changed.
 
 The second November 11 update enables the compact HUD, swaps the physical
-north/east ADS and modifier actions, adds modifier + up for F1 help/objectives,
+north/west ADS and modifier actions, adds modifier + up for F1 help/objectives,
 and removes sprite-generation success messages. The full handheld control
 check passed 24 checks over 716 frames. A final visual check verified the HUD
 and wrapped objective text at 240x240; its output directory is recorded in
@@ -98,12 +98,36 @@ Create a library record matching the installed Drop Grid format, with
 `.gbgame` record belongs in `apps/`; the script and executable stay inside
 the package, so the game appears only once.
 
-The launcher selects SDL KMSDRM and identifies the SPI panel by hardware path
-rather than assuming a DRM card number. It follows Game Bird's TV-mode marker
-when HDMI is selected. Handheld output was tested; HDMI was not connected.
+The launcher selects SDL KMSDRM and identifies the SPI panel by hardware path.
+With `/run/gamebird-tv-mode` present, it selects the connected HDMI output,
+sets a 640×480 game view and routes SDL audio to the HDMI PCM device.
+Without the marker the game starts at 240×240 with the default audio route.
 The launcher routes Yamagi's config directory into `GAMEBIRD_SAVE_DIR` without
 changing the user's home directory. Normal Game Bird launches release the
 shell's exclusive controller grab before executing the game.
+
+## TV and split-screen checks
+
+The Game Bird demo uses the package ID `plastic-platoon-demo`. Keep its
+existing game and save directories when updating the demo. The older
+installation paths above describe the original full-game test.
+
+Try both analog sticks and USB SNES-style pads with the TV connected.
+Check that a single tilt moves one menu row, then open Quartermaster and
+Collection on each seat. In Zombies, check the brief Hold hint on spawn
+and use the claw again during cooldown. Its message belongs between the
+timer and player name. The round result should cover the split dividers.
+
+Run the controller and drawing checks from the repository root with
+SDL2 development headers installed.
+
+```sh
+sh tests/input/run_gamebird_tests.sh
+sh tests/input/run_event_tests.sh
+sh tests/input/run_sdl2_snes_tests.sh
+sh tests/screen_image/run_gamebird_hud_tests.sh
+sh tests/screen_image/run_tv_menu_tests.sh
+```
 
 ## Handheld controls
 
@@ -113,10 +137,10 @@ shell's exclusive controller grab before executing the game.
 | D-pad left/right | Turn |
 | L/R | Strafe left/right |
 | L + R together | Activate your charged ultimate in deathmatch |
-| SDL A | Fire |
-| SDL B | Jump |
-| Physical north (SDL X / west) | Hold to aim down sights |
-| Physical east (SDL Y / north) | Modifier / Use (grab or release a ladder, board a vehicle) |
+| Physical east (A / SDL south) | Fire |
+| Physical south (B / SDL east) | Jump |
+| Physical north (X / SDL west) | Hold to aim down sights |
+| Physical west (Y / SDL north) | Modifier / Use (grab or release a ladder, board a vehicle) |
 | Modifier + D-pad left/right | Previous/next weapon |
 | Modifier + D-pad down | Toggle crouch |
 | Modifier + D-pad up | Toggle help/objectives (F1) |
@@ -129,8 +153,9 @@ shell's exclusive controller grab before executing the game.
 Jump also ends crouching. **Options → gamepad → invert pitch** reverses
 D-pad up/down while aiming. The modifier takes priority over aiming and
 suppresses D-pad movement/looking while selecting weapons or toggling crouch.
-The native game uses SDL button names, which differ from physical positions
-on this handheld. The profile swaps ADS/modifier to match those positions.
+Bindings use SDL button names. On GameBird Controls the hints and binding
+menus show the physical directions printed in the table, including after a
+remap. External pads retain their own button labels.
 
 `scr_gamebird_hud 1` selects the compact handheld HUD. The selected throwable
 and its count appear in the upper right, with health, armor, and ammo along

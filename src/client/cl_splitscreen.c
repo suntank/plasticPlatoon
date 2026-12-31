@@ -274,6 +274,17 @@ SS_DrawCompactString(int x, int y, const char *text, int columns, qboolean accen
 	}
 }
 
+/* TV split menus have 288x216 usable pixels in a four-way split. Keep
+ * 8x8 font strokes intact even when one long value needs the smaller size. */
+static void
+SS_DrawTVText(int x, int y, int width, const char *text, qboolean accent)
+{
+	if ((int)strlen(text) * 16 <= width)
+		SS_DrawString(x, y, text, accent, 2);
+	else
+		SS_DrawCompactString(x, y + 4, text, width / 8, accent);
+}
+
 static void
 SS_DrawCenteredStringInRect(const ss_viewport_t *viewport, int y, const char *text,
 	qboolean highlighted, float scale)
@@ -1740,6 +1751,7 @@ SS_ParseFrame(ss_local_player_t *slot, sizebuf_t *msg)
 	slot->snapshot_valid = newframe.valid;
 	if (newframe.valid && slot->servercount == cl.servercount)
 	{
+		CL_UpdateClawHint(&slot->player_tips, &slot->frame.playerstate);
 		SS_FireEntityEvents(slot->local_index, &slot->frame, slot->parse_entities);
 	}
 }
@@ -2352,6 +2364,30 @@ SS_DrawViewportInventory(int slot_index, const ss_viewport_t *viewport, float sc
 
 	if (count <= 0)
 	{
+		return;
+	}
+
+	const ss_viewport_t safe = SCR_GameBirdHUDViewport(*viewport);
+	if (safe.w >= 240 && safe.h >= 180 && (safe.w != viewport->w || safe.h != viewport->h))
+	{
+		Draw_Fill(viewport->x, viewport->y, viewport->w, viewport->h, PP_UI_SURFACE);
+		x = safe.x + 8;
+		y = safe.y + 6;
+		SS_DrawTVText(x, y, safe.w - 16, "INVENTORY", true);
+		display_items = Q_min(count, (safe.h - 72) / 22);
+		top = Q_clamp(selected_num - display_items / 2, 0, count - display_items);
+		for (i = top; i < top + display_items; ++i)
+		{
+			int item = index[i];
+			char line[128];
+			int row_y = y + 22 + (i - top) * 22;
+			qboolean selected = item == selected_item;
+			Com_sprintf(line, sizeof(line), "%3d %s", inv[item], cl.configstrings[CS_ITEMS + item]);
+			Draw_Fill(x - 3, row_y - 2, safe.w - 10, 20, selected ? PP_UI_FOCUS : PP_UI_ROW);
+			SS_DrawTVText(x, row_y, safe.w - 16, line, selected);
+		}
+		SS_DrawTVText(x, safe.y + safe.h - 41, safe.w - 16, "LEFT/RIGHT SELECT", false);
+		SS_DrawTVText(x, safe.y + safe.h - 21, safe.w - 16, "UP USE  DOWN BACK", false);
 		return;
 	}
 
@@ -3857,51 +3893,93 @@ SS_DrawViewportHUD(int slot_index)
 		SS_DrawViewportInventory(slot_index, viewport, scale);
 		return;
 	}
+	/* Only edge-anchored HUD elements use the safe area. Leave the
+	 * view, crosshair, sight overlays and world projections untouched. */
+	ss_viewport_t hud = SCR_GameBirdHUDViewport(*viewport);
+	qboolean tv = hud.w >= 288 && hud.h >= 210 && (hud.w != viewport->w || hud.h != viewport->h);
+	if (tv)
+	{
+		/* Use one horizontal inset for the whole stat column, including
+		 * its badges. At 640x480 leave 24px at the TV and 6px at a seam. */
+		int outer = (viddef.width * 3 + 79) / 80;
+		int left = viewport->x ? 6 : outer;
+		int right = viewport->x + viewport->w == viddef.width ? outer : 6;
+		hud.x = viewport->x + left;
+		hud.w = viewport->w - left - right;
+	}
+	char *layout = slot_index == 0 ? cl.layout : slot->layout;
+	int header = tv && (ps->stats[STAT_LAYOUTS] & 1) ?
+		SCR_DrawTVSplitHeader(layout, frame, &hud) : 0;
+	int name_y = hud.y + header;
+	viewport = &hud;
 	float name_scale = Q_max(1.0f, scale);
 	margin = (int)(8 * scale);
-	stat_y = viewport->y + margin + (int)(12 * name_scale);
+	if (tv)
+	{
+		int objective = header ? 0 : SCR_DrawObjective(ps, hud.x, hud.y + 4, hud.w, scale);
+		if (objective) name_y += Q_max(30, objective + 4);
+		int top = hud.y + (header ? header + 2 : objective ? objective + 6 : 4);
+		int bottom = SCR_DrawTVSplitEvents(slot, &hud, top);
+		/* The usual one-line cooldown fits the existing gap exactly. */
+		if (bottom) name_y = Q_max(name_y, bottom + 4 - margin);
+	}
+	stat_y = name_y + margin + (int)(12 * name_scale);
 	row_step = (int)(SCR_HUD_STAT_ROW_STEP * scale);
-	left_x = viewport->x + margin;
-	right_x = viewport->x + viewport->w - margin;
+	float stat_scale = scale;
+	if (tv)
+	{
+		/* A multi-line event can leave less room above the pickup and
+		 * score lines. Use the gaps between counters before shrinking. */
+		int available = hud.y + hud.h - (header ? 62 : 54) - stat_y;
+		row_step = Q_min(row_step, (available + 1) / 3);
+		stat_scale = fminf(scale, (row_step - 1) / 32.f);
+	}
+	left_x = viewport->x + (tv ? 0 : margin);
+	right_x = viewport->x + viewport->w - (tv ? 0 : margin);
 
 	int name_columns = (int)((right_x - left_x) / (8 * name_scale));
 	if (handheld && SCR_DrawObjective(ps, viewport->x, viewport->y + 1, viewport->w, scale))
 		stat_y = viewport->y + 25;
 	else
-		SS_DrawString(left_x, viewport->y + margin,
+		SS_DrawString(left_x, name_y + margin,
 			va("%.*s", name_columns, SS_SlotDisplayName(slot)), true, name_scale);
 	qboolean in_vehicle = ps->pmove.pm_type == PM_VEHICLE ||
 		(ps->stats[STAT_LAYOUTS] & LAYOUT_HELICOPTER_PILOT);
 	SCR_DrawHUDStat(left_x, stat_y, in_vehicle ? 0 : ps->stats[STAT_HEALTH_ICON], in_vehicle ? "HULL" : "HP",
-		ps->stats[STAT_HEALTH], false, scale);
+		ps->stats[STAT_HEALTH], false, stat_scale);
 
 	if (ps->stats[STAT_ARMOR] > 0)
 	{
 		SCR_DrawHUDStat(left_x, stat_y + row_step, ps->stats[STAT_ARMOR_ICON], "AR",
-			ps->stats[STAT_ARMOR], false, scale);
+			ps->stats[STAT_ARMOR], false, stat_scale);
 	}
 
 	if (ps->stats[STAT_AMMO] >= 0)
 	{
 		SCR_DrawHUDStat(right_x, stat_y, ps->stats[STAT_AMMO_ICON], "AM",
-			ps->stats[STAT_AMMO], true, scale);
+			ps->stats[STAT_AMMO], true, stat_scale);
 	}
 
-	SCR_DrawGrenadeHUD(ps, right_x, stat_y + row_step, scale);
-	SCR_DrawSpruesHUD(ps, right_x, stat_y + 2 * row_step, scale, false);
-	/* In a small split, keep the meter clear of Sprues and the reticle. */
-	int badge_y = stat_y + 2 * row_step;
-	if (viewport->w < 320 * scale ||
-		(badge_y + 28 * scale >= viewport->y + viewport->h / 2 && viewport->w < 400 * scale))
+	SCR_DrawGrenadeHUD(ps, right_x, stat_y + row_step, stat_scale);
+	qboolean long_balance = ps->stats[STAT_SPRUES_HIGH] || (unsigned short)ps->stats[STAT_SPRUES_LOW] >= 10000;
+	SCR_DrawSpruesHUD(ps, right_x, stat_y + 2 * row_step, stat_scale, tv && hud.w < 320 && long_balance);
+	if (tv)
 	{
-		badge_y += row_step;
+		SCR_DrawTVLoadout(ps, slot_index, viewport);
 	}
-	SCR_DrawLoadoutHUD(ps, slot_index, left_x, badge_y, scale);
+	else
+	{
+		int badge_y = stat_y + 2 * row_step;
+		if (viewport->w < 320 * scale ||
+			(badge_y + 28 * scale >= viewport->y + viewport->h / 2 && viewport->w < 400 * scale))
+			badge_y += row_step;
+		SCR_DrawLoadoutHUD(ps, slot_index, left_x, badge_y, scale);
+	}
 
 	if (ps->stats[STAT_TIMER] > 0)
 	{
-		SCR_DrawHUDStat(right_x, stat_y + 3 * row_step, ps->stats[STAT_TIMER_ICON], "TM",
-			ps->stats[STAT_TIMER], true, scale);
+		SCR_DrawHUDStat(tv ? left_x : right_x, stat_y + (tv ? 2 : 3) * row_step,
+			ps->stats[STAT_TIMER_ICON], "TM", ps->stats[STAT_TIMER], !tv, stat_scale);
 	}
 
 	if (ps->stats[STAT_SELECTED_ICON] > 0)
@@ -3914,20 +3992,25 @@ SS_DrawViewportHUD(int slot_index)
 		{
 			Draw_GetPicSize(&selected_icon_w, &selected_icon_h,
 				cl.configstrings[CS_IMAGES + ps->stats[STAT_SELECTED_ICON]]);
-			Draw_PicScaled(viewport->x + viewport->w - margin -
-				(int)(selected_icon_w * scale),
+			Draw_PicScaled(right_x - (int)(selected_icon_w * scale),
 				viewport->y + viewport->h - margin -
 				(int)(selected_icon_h * scale),
 				cl.configstrings[CS_IMAGES + ps->stats[STAT_SELECTED_ICON]], scale);
 		}
 	}
 
+	/* Leave a separate bottom row for the TV loadout and selected item. */
+	ss_viewport_t messages = *viewport;
+	if (tv) messages.h -= header ? 48 : 28;
 	if (ps->stats[STAT_PICKUP_STRING] > 0 &&
 		ps->stats[STAT_PICKUP_STRING] < MAX_CONFIGSTRINGS &&
 		cl.configstrings[ps->stats[STAT_PICKUP_STRING]][0] != '\0')
 	{
-		SS_DrawViewportStringAtBottom(viewport,
-			cl.configstrings[ps->stats[STAT_PICKUP_STRING]], 0, false, scale);
+		const char *pickup = cl.configstrings[ps->stats[STAT_PICKUP_STRING]];
+		if (tv)
+			SS_DrawCompactString(left_x, messages.y + messages.h - 12, pickup, (hud.w - 56) / 8, false);
+		else
+			SS_DrawViewportStringAtBottom(&messages, pickup, 0, false, scale);
 	}
 
 	if (ps->stats[STAT_FRAGS] || Cvar_VariableValue("deathmatch"))
@@ -3939,13 +4022,17 @@ SS_DrawViewportHUD(int slot_index)
 			Com_sprintf(line, sizeof(line), "%d %s", ps->stats[STAT_FRAGS],
 				PP_ScoreUnit(ps->stats[STAT_MATCH_MODE], ps->stats[STAT_FRAGS]));
 		}
-		SS_DrawViewportStringAtBottom(viewport, line, 1, false,
-			fminf(scale, (viewport->w - 16 * scale) / (8.0f * strlen(line))));
+		if (tv)
+			SS_DrawCompactString(left_x, messages.y + messages.h - 22, line, (hud.w - 48) / 8, false);
+		else
+			SS_DrawViewportStringAtBottom(&messages, line, 1, false,
+				fminf(scale, (viewport->w - 16 * scale) / (8.0f * strlen(line))));
 	}
-	if (!handheld) SCR_DrawObjective(ps, viewport->x, viewport->y + 4, viewport->w, scale);
-	SCR_DrawTeamScores(ps, viewport->x, viewport->y + viewport->h - (handheld ? 38 : Q_max(26, (int)(40 * scale))),
+	if (!handheld && !tv) SCR_DrawObjective(ps, viewport->x, viewport->y + 4, viewport->w, scale);
+	SCR_DrawTeamScores(ps, viewport->x, messages.y + messages.h - (handheld ? 38 : Q_max(26, (int)(40 * scale))),
 		viewport->w, scale);
 
+	viewport = &ss_state.viewports[slot_index];
 	if (!inventory_open &&
 		!(ps->pmove.pm_flags & PMF_COOP_DOWNED) &&
 		ps->stats[STAT_COOP_RESCUE] != COOP_RESCUE_WAITING)
@@ -3970,14 +4057,14 @@ SS_DrawViewportHUD(int slot_index)
 		SS_DrawViewportInventory(slot_index, viewport, scale);
 	}
 
-	if (ps->stats[STAT_LAYOUTS] & 1)
+	if (!header && (ps->stats[STAT_LAYOUTS] & 1))
 	{
-		SCR_DrawViewportLayout(slot_index == 0 ? cl.layout : slot->layout,
+		SCR_DrawViewportLayout(layout,
 			frame, slot_index == 0 ? cl.playernum : slot->playernum,
 			viewport->x, viewport->y, viewport->w, viewport->h);
 	}
 
-	if (slot_index > 0 && slot->notify_count > 0)
+	if (!tv && slot_index > 0 && slot->notify_count > 0)
 	{
 		float notify_sec = Cvar_VariableValue("con_notifytime");
 		int notify_ms = (int)((notify_sec > 0.0f ? notify_sec : 3.0f) * 1000.0f);
@@ -4000,7 +4087,7 @@ SS_DrawViewportHUD(int slot_index)
 		}
 	}
 
-	if (!slot->menu_open)
+	if (!tv && !slot->menu_open)
 	{
 		if (slot_index == 0)
 		{
@@ -4020,7 +4107,8 @@ SS_DrawViewportHUD(int slot_index)
 
 	SCR_DrawRespawnHint(ps, slot->device_index >= 2, viewport->x, viewport->y, viewport->w, viewport->h);
 	SCR_DrawRescueHUD(ps, slot_index, viewport->x, viewport->y, viewport->w, viewport->h, scale);
-	SCR_DrawVehicleHint(ps, slot_index, viewport->x, viewport->y, viewport->w, viewport->h, scale);
+	SCR_DrawVehicleHintAt(ps, slot_index, viewport->x, viewport->y, viewport->w, viewport->h,
+		scale, tv ? right_x : 0, name_y + margin);
 
 	SCR_DrawScreenImageOverlay(slot_index == 0 ? &cl.screen_image : &slot->screen_image,
 		viewport->x, viewport->y, viewport->w, viewport->h);
@@ -4028,8 +4116,9 @@ SS_DrawViewportHUD(int slot_index)
 		!(ps->pmove.pm_flags & PMF_COOP_DOWNED) &&
 		ps->stats[STAT_COOP_RESCUE] != COOP_RESCUE_WAITING)
 	{
+		const ss_viewport_t *tips = tv ? &hud : viewport;
 		SCR_DrawPlayerTip(slot_index == 0 ? &cl.player_tips : &slot->player_tips, slot_index,
-			viewport->x, viewport->y, viewport->w, viewport->h, (int)(42 * scale));
+			tips->x, tips->y, tips->w, tips->h, (int)(42 * scale));
 	}
 }
 
@@ -4044,22 +4133,18 @@ SS_DrawGameplayHUD(void)
 	}
 
 	SS_UpdateViewports(viddef.width, viddef.height);
+	/* The fourth viewport in a three-player session has no player slot.
+	 * Clear it before drawing the seams. Neither may be painted again
+	 * over the player menus, shared round result or briefing. */
+	const ss_viewport_t *unused = &ss_state.viewports[3];
+	if (unused->black_fill)
+		Draw_Fill(unused->x, unused->y, unused->w, unused->h, 0);
 	SS_DrawSessionDividerLines();
 
 	for (i = 0; i < SS_GetSlotCount(); ++i)
 	{
-		if (!ss_state.viewports[i].active)
-		{
-			if (ss_state.viewports[i].black_fill)
-			{
-				Draw_Fill(ss_state.viewports[i].x, ss_state.viewports[i].y,
-					ss_state.viewports[i].w, ss_state.viewports[i].h, 0);
-			}
-
-			continue;
-		}
-
-		SS_DrawViewportHUD(i);
+		if (ss_state.viewports[i].active)
+			SS_DrawViewportHUD(i);
 	}
 }
 
@@ -5606,6 +5691,34 @@ SS_DrawCompactSessionMenu(const ss_viewport_t *viewport, ss_local_player_t *slot
 	}
 }
 
+static void
+SS_DrawTVSessionMenu(const ss_viewport_t *view, const ss_local_player_t *slot)
+{
+	int x = view->x + 8, width = view->w - 16;
+	int count = SS_SessionActionCount(slot);
+	int step = Q_min(30, (view->h - 78) / count);
+	SS_DrawTVText(x, view->y + 6, width,
+		va("P%d %s", slot->local_index + 1, SS_SlotDisplayName(slot)), true);
+	for (int row = 0; row < count; ++row)
+	{
+		int y = view->y + 30 + row * step;
+		qboolean selected = slot->menu_cursor == row;
+		Draw_Fill(x - 3, y, width + 6, step - 2, selected ? PP_UI_FOCUS : PP_UI_ROW);
+		if (selected) Draw_Fill(x - 3, y, 3, step - 2, PP_UI_BRASS);
+		SS_DrawTVText(x + 6, y + (step - 18) / 2, width - 6,
+			SS_SessionActionLabel(slot, row), selected);
+	}
+	int bottom = view->y + view->h;
+	SS_DrawTVText(x, bottom - 46, width, SS_GetDeviceLabel(slot->device_index), false);
+	qboolean keyboard = slot->device_index == 1;
+	qboolean use_b = Key_GetMenuKey(K_BTN_EAST) == K_ENTER;
+	qboolean exiting = slot->menu_cursor == SS_SESSION_ACTION_EXIT;
+	const char *hint = !SS_IsDeviceConnected(slot->device_index) ? "Reconnect pad" :
+		exiting ? (keyboard ? "Hold Enter 3s" : use_b ? "Hold B 3s" : "Hold A 3s") :
+		keyboard ? "Enter to select" : use_b ? "B to select" : "A to select";
+	SS_DrawTVText(x, bottom - 26, width, hint, exiting);
+}
+
 void
 SS_DrawSessionOverlay(qboolean showing_winner)
 {
@@ -5621,10 +5734,6 @@ SS_DrawSessionOverlay(qboolean showing_winner)
 
 	menu_scale = SCR_GetMenuScale();
 	SS_UpdateViewports(viddef.width, viddef.height);
-	if (!showing_winner)
-	{
-		SS_DrawSessionDividerLines();
-	}
 
 	for (i = 0; i < SS_GetSlotCount(); ++i)
 	{
@@ -5636,6 +5745,15 @@ SS_DrawSessionOverlay(qboolean showing_winner)
 			continue;
 		}
 
+		const ss_viewport_t safe = SCR_GameBirdHUDViewport(*viewport);
+		qboolean tv = safe.w >= 240 && safe.h >= 180 &&
+			(safe.w != viewport->w || safe.h != viewport->h);
+		if (tv)
+		{
+			if (slot->menu_open || slot->state == SS_SLOT_DROPPED)
+				Draw_Fill(viewport->x, viewport->y, viewport->w, viewport->h, PP_UI_SURFACE);
+			viewport = &safe;
+		}
 		float scale = Q_max(1.0f, Q_min(menu_scale,
 			Q_min(viewport->w / 200.0f, viewport->h / 180.0f)));
 		qboolean compact = viewport->w < 200 || viewport->h < 175;
@@ -5644,7 +5762,12 @@ SS_DrawSessionOverlay(qboolean showing_winner)
 		{
 			Draw_Fill(viewport->x, viewport->y, viewport->w, viewport->h, 0);
 			const char *status = va("%s DROPPED", SS_SlotDisplayName(slot));
-			if (compact)
+			if (tv)
+			{
+				SS_DrawTVText(viewport->x + 8, viewport->y + viewport->h / 2 - 8,
+					viewport->w - 16, status, true);
+			}
+			else if (compact)
 			{
 				SS_DrawCompactString(viewport->x + 8, viewport->y + viewport->h / 2 - 4,
 					status, (viewport->w - 16) / 8, true);
@@ -5660,7 +5783,7 @@ SS_DrawSessionOverlay(qboolean showing_winner)
 
 		if (!slot->menu_open)
 		{
-			if ((compact) &&
+			if ((compact || tv) &&
 				!SS_IsDeviceConnected(slot->device_index))
 			{
 				Draw_Fill(viewport->x + 4, viewport->y + 4, viewport->w - 8, 28, 221);
@@ -5689,26 +5812,34 @@ SS_DrawSessionOverlay(qboolean showing_winner)
 			continue;
 		}
 
-		Draw_Fill(viewport->x, viewport->y, viewport->w, viewport->h, 0);
-		Draw_Fill(viewport->x + 12, viewport->y + 12,
-			viewport->w - 24, viewport->h - 24, 8);
-		Draw_Fill(viewport->x + 16, viewport->y + 16,
-			viewport->w - 32, viewport->h - 32, 0);
-
-		SS_DrawCenteredStringInRect(viewport, viewport->y + (int)(28 * scale),
-			SS_SlotDisplayName(slot), true, scale);
-
-		for (item = 0; item < SS_SessionActionCount(slot); ++item)
+		if (tv)
 		{
-			y = viewport->y + (int)((58 + item * 18) * scale);
-
-			SS_DrawCenteredStringInRect(viewport, y, SS_SessionActionLabel(slot, item),
-				slot->menu_cursor == item, scale);
+			SS_DrawTVSessionMenu(viewport, slot);
+			scale = 1.0f;
 		}
+		else
+		{
+			Draw_Fill(viewport->x, viewport->y, viewport->w, viewport->h, 0);
+			Draw_Fill(viewport->x + 12, viewport->y + 12,
+				viewport->w - 24, viewport->h - 24, 8);
+			Draw_Fill(viewport->x + 16, viewport->y + 16,
+				viewport->w - 32, viewport->h - 32, 0);
 
-		SS_DrawCenteredStringInRect(viewport,
-			viewport->y + viewport->h - (int)(42 * scale),
-			SS_GetDeviceLabel(slot->device_index), false, scale);
+			SS_DrawCenteredStringInRect(viewport, viewport->y + (int)(28 * scale),
+				SS_SlotDisplayName(slot), true, scale);
+
+			for (item = 0; item < SS_SessionActionCount(slot); ++item)
+			{
+				y = viewport->y + (int)((58 + item * 18) * scale);
+
+				SS_DrawCenteredStringInRect(viewport, y, SS_SessionActionLabel(slot, item),
+					slot->menu_cursor == item, scale);
+			}
+
+			SS_DrawCenteredStringInRect(viewport,
+				viewport->y + viewport->h - (int)(42 * scale),
+				SS_GetDeviceLabel(slot->device_index), false, scale);
+		}
 
 		if (slot->menu_cursor == SS_SESSION_ACTION_EXIT)
 		{
@@ -5730,28 +5861,22 @@ SS_DrawSessionOverlay(qboolean showing_winner)
 				}
 			}
 
-			SS_DrawCenteredStringInRect(viewport,
-				viewport->y + viewport->h - (int)(26 * scale),
-				SS_GetExitPrompt(slot), false, scale);
+			if (!tv)
+				SS_DrawCenteredStringInRect(viewport,
+					viewport->y + viewport->h - (int)(26 * scale),
+					SS_GetExitPrompt(slot), false, scale);
 
-			Draw_Fill(viewport->x + 28,
-				viewport->y + viewport->h - (int)(14 * scale),
+			int bar_y = viewport->y + viewport->h - (tv ? 8 : (int)(14 * scale));
+			Draw_Fill(viewport->x + 28, bar_y,
 				viewport->w - 56, (int)(6 * scale), 8);
 
 			if (slot->exit_hold_active)
 			{
 				int fill_w = (int)(((viewport->w - 56) * hold_elapsed) / 3000.0f);
-				Draw_Fill(viewport->x + 28,
-					viewport->y + viewport->h - (int)(14 * scale),
+				Draw_Fill(viewport->x + 28, bar_y,
 					fill_w, (int)(6 * scale), 4);
 			}
 		}
-	}
-
-	if (!showing_winner && SS_GetSlotCount() == 3 && ss_state.viewports[3].black_fill)
-	{
-		const ss_viewport_t *viewport = &ss_state.viewports[3];
-		Draw_Fill(viewport->x, viewport->y, viewport->w, viewport->h, 0);
 	}
 
 	if (!showing_winner && !SS_HasOpenSessionMenu())
